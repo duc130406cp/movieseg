@@ -153,14 +153,44 @@ Mở file `notebooks/diagnostic_boundary_analysis.ipynb` trong IDE, chọn kerne
   ```bash
   python -m src.train --dataset Cora --method none --model gcn --epochs 150
   ```
-* **Chạy baseline ComFy gốc (xóa liên cụm Louvain):**
+* **Chạy thực nghiệm phát hiện gian lận trên mạng lưới Elliptic Bitcoin:**
   ```bash
-  python -m src.train --dataset Cora --method comfy --model gcn --epochs 150
+  python -m src.train_elliptic --epochs 50
   ```
 
 ---
 
-## 6. Phân công Công việc (Kế hoạch Nhóm 5 người)
+## 6. Tổng hợp Kết quả Thực nghiệm Sơ bộ
+
+### 6.1. Chẩn đoán Tổn thương Nút biên (Cora & Citeseer qua 5 seed)
+| Dataset | Phương pháp | Accuracy tổng | Core Macro-F1 | Boundary Macro-F1 |
+| :--- | :--- | :---: | :---: | :---: |
+| **Cora** | Raw GCN | 80.88 +/- 0.79% | 81.00 +/- 0.50% | **71.44 +/- 2.83%** |
+| | ComFy (ICLR 2025) | 78.58 +/- 1.07% | 80.18 +/- 1.16% | **60.08 +/- 3.08%** (sụt giảm -11.36%) |
+| | **CurvComFy (Ours)** | **80.20 +/- 0.45%** | **80.81 +/- 0.61%** | **65.24 +/- 3.48%** (hồi phục +5.16%) |
+| **Citeseer** | Raw GCN | 68.82 +/- 0.81% | 65.20 +/- 0.88% | **63.38 +/- 7.27%** |
+| | ComFy (ICLR 2025) | 69.48 +/- 0.28% | 66.59 +/- 0.94% | **54.51 +/- 2.56%** (sụt giảm -8.87%) |
+| | **CurvComFy (Ours)** | 68.04 +/- 1.03% | 65.43 +/- 1.09% | 52.97 +/- 3.45% |
+
+### 6.2. Phát hiện Gian lận Rửa tiền trên Elliptic Bitcoin Dataset
+| Phương pháp | Illicit Recall (Bắt trúng gian lận) | Illicit F1-Score | PR-AUC | Accuracy tổng |
+| :--- | :---: | :---: | :---: | :---: |
+| Raw GCN | 53.74% | 42.17% | 44.04% | 90.43% |
+| ComFy (ICLR 2025) | 55.49% | 48.16% | 43.14% | 92.24% |
+| **CurvComFy (Ours)** | **67.04%** (+11.55% vs ComFy) | 40.19% | 37.15% | 87.04% |
+
+---
+
+## 7. Bản Thảo Bài Báo (Paper Draft)
+
+Toàn bộ bản thảo bài báo khoa học 4–5 trang (chuẩn format 2 cột) nằm trong thư mục `paper/`:
+* `paper/main.tex`: Mã nguồn LaTeX bài báo với đầy đủ các phần: Introduction, Diagnostic Analysis (Part A), CurvComFy Method (Part B với phần phân biệt rõ rệt so với SDRF), Financial Case Study và Conclusion.
+* `paper/references.bib`: Danh mục trích dẫn BibTeX đã được xác minh.
+* **Biên dịch PDF:** Nén thư mục `paper/` thành file zip hoặc tải 2 file `main.tex` và `references.bib` lên Overleaf để biên dịch ra file PDF hoàn chỉnh.
+
+---
+
+## 8. Phân công Công việc (Kế hoạch Nhóm 5 người)
 
 | Thành viên | Nhiệm vụ chính | Phạm vi code phụ trách |
 | :--- | :--- | :--- |
@@ -171,12 +201,14 @@ Mở file `notebooks/diagnostic_boundary_analysis.ipynb` trong IDE, chọn kerne
 
 ---
 
-## 7. Checklist Hành động Tuần 1
+## 9. Tiến độ Công việc Hiện tại
 
 - [x] Tạo cấu trúc thư mục chuẩn và khởi tạo các module: `src/models.py`, `src/train.py`, `src/evaluate.py`, `src/rewiring/`, `src/analysis/`.
 - [x] Cài đặt môi trường virtualenv `.venv` với PyTorch GPU CUDA 12.1 và `requirements.txt`.
 - [x] Tạo notebook tương tác `notebooks/diagnostic_boundary_analysis.ipynb` và đăng ký kernel ipykernel.
-- [x] Thêm hướng dẫn nguồn dữ liệu chi tiết tại `data/README.md` và `README.md`.
-- [x] Chạy thử nghiệm chẩn đoán qua 5 seed trên Cora xác nhận giả thuyết Phần A & Phần B.
-- [ ] Chạy thử nghiệm trên tập dữ liệu tiếp theo (Citeseer / Roman-Empire).
-- [ ] Tải dataset Elliptic Bitcoin và tích hợp loader cho bài toán phát hiện gian lận.
+- [x] Viết script tải tự động toàn bộ 5 bộ dataset qua 1 dòng lệnh (`src/download_data.py`).
+- [x] Chạy thí nghiệm chẩn đoán đa seed trên Cora và Citeseer xác nhận hiện tượng tổn thương nút biên.
+- [x] Tải dataset Elliptic Bitcoin và chạy thí nghiệm phát hiện gian lận (đạt 67.04% Illicit Recall).
+- [x] Soạn thảo toàn văn bản thảo bài báo khoa học trong `paper/main.tex` và `paper/references.bib`.
+- [ ] Chạy benchmark mở rộng trên Roman-Empire và Amazon-Ratings.
+- [ ] Ghép code thuật toán chi tiết cho 2 baseline SDRF và FoSR.
