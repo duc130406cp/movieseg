@@ -1,0 +1,70 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+
+# Data and Cache (do not track large datasets)
+data/*
+!data/.gitkeep
+
+# Results and logs
+results/*
+!results/.gitkeep
+*.log
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# IDE / OS specific
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# LaTeX temp files (in paper/)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.toc
+paper/*.synctex.gz
+
+# Documents & Office files (ignore proposal/plan docx)
+*.docx
+*.doc
+*.pptx
+*.xlsx
+~$*.docx
+~$*.doc
+Plan.docx
+
+# Testing & temporary
+.pytest_cache/
+.coverage
+htmlcov/
+*.tmp
+*.bak

@@ -1,0 +1,34 @@
+# ==============================================================================
+# CurvComFy Requirements
+# ==============================================================================
+# NOTE for CUDA acceleration:
+# If you have an NVIDIA GPU, install PyTorch with CUDA FIRST before installing this file:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+# ==============================================================================
+
+# Core PyTorch (CPU fallback / minimum version)
+torch>=2.1.0
+torchvision>=0.16.0
+
+# Graph Neural Networks
+torch_geometric>=2.4.0
+
+# Graph & Curvature Analysis
+networkx>=3.0
+GraphRicciCurvature>=0.5.3.1
+python-louvain>=0.16
+
+# Scientific Computing & Data Processing
+numpy>=1.24.0
+scipy>=1.10.0
+scikit-learn>=1.3.0
+pandas>=2.0.0
+
+# Utilities & Visualization
+pyyaml>=6.0
+tqdm>=4.65.0
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# Jupyter Notebook support
+ipykernel>=6.25.0
