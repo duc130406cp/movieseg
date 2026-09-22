@@ -29,13 +29,17 @@
 
 ## 2. Cấu trúc Thư mục Dự án
 
+Cấu trúc mã nguồn tuân thủ nguyên tắc chuẩn trong nghiên cứu: các thuật toán cốt lõi và module tái sử dụng được viết trong `src/*.py`, trong khi các thí nghiệm tương tác, phân tích chẩn đoán và vẽ biểu đồ được tổ chức trong `notebooks/*.ipynb`.
+
 ```text
 CurvComFy/
-├── data/                      # Lưu trữ/cache các bộ dữ liệu (Cora, Citeseer, Elliptic, v.v.)
-├── src/
+├── data/                      # Tự động lưu cache dataset khi chạy lệnh tải
+│   └── .gitkeep
+├── src/                       # Các module logic nghiệp vụ (tái sử dụng xuyên suốt)
 │   ├── models.py              # Kiến trúc GNN nền tảng (GCN, GAT) trả về embeddings
 │   ├── train.py               # Unified training loop (hỗ trợ warmup, margin loss, logging)
 │   ├── evaluate.py            # Đánh giá Accuracy, Macro-F1 (tách riêng Core vs Boundary), PR-AUC
+│   ├── download_data.py       # Script tải tự động toàn bộ 5 bộ dataset
 │   ├── rewiring/              # Các phương pháp Graph Rewiring
 │   │   ├── comfy.py           # Pipeline ComFy gốc (xóa liên cụm, thêm nội cụm theo cosine sim)
 │   │   ├── ricci_margin.py    # [Đề xuất Phần B] Lọc cạnh theo Forman-Ricci & Boundary Margin Loss
@@ -44,9 +48,11 @@ CurvComFy/
 │   └── analysis/              # Các công cụ phân tích & chẩn đoán
 │       ├── dirichlet_energy.py# [Phần A] Đo Dirichlet Energy toàn cục và phân tầng Core/Boundary
 │       ├── boundary_nodes.py  # [Phần A] Thuật toán phân vùng cộng đồng & gán nhãn nút biên
-│       └── explain.py         # [Phần A] Wrapper GNNExplainer trích subgraph giải thích quanh nút biên
+│       ├── explain.py         # [Phần A] Wrapper GNNExplainer trích subgraph giải thích quanh nút biên
+│       └── run_diagnostic.py  # Script chạy đo lường chẩn đoán tự động nhiều seed
+├── notebooks/                 # Jupyter Notebooks tương tác & vẽ biểu đồ thực nghiệm
+│   └── diagnostic_boundary_analysis.ipynb # Notebook chạy chẩn đoán, đo curvature & vẽ đồ thị
 ├── configs/                   # Chứa các file cấu hình thí nghiệm YAML (vd: cora_default.yaml)
-├── notebooks/                 # Jupyter Notebooks vẽ đồ thị năng lượng, phân phối curvature, v.v.
 ├── results/                   # Lưu kết quả thực nghiệm (.csv, biểu đồ .png, checkpoint mô hình)
 ├── paper/                     # Bản thảo bài báo LaTeX theo template của hội nghị/workshop
 ├── requirements.txt           # Danh sách các thư viện Python cần cài đặt
@@ -56,20 +62,51 @@ CurvComFy/
 
 ---
 
-## 3. Phân công Công việc (Nhóm 5 người)
+## 3. Lệnh Tải Toàn Bộ Dataset (1 Dòng duy nhất)
 
-| Thành viên | Nhiệm vụ chính | Phạm vi code phụ trách |
-| :--- | :--- | :--- |
-| **Member 1 & 2** | **Tái lập Baseline** | Hoàn thiện `src/rewiring/sdrf.py`, `src/rewiring/fosr.py`; tái lập kết quả GCN, GAT, SDRF, FoSR, ComFy trên Cora, Citeseer, Roman-Empire với sai số +/- 2%. |
-| **Member 3** | **Phần A (Chẩn đoán)** | Phát triển và thực nghiệm với `src/analysis/`; đo Dirichlet energy và vẽ biểu đồ GNNExplainer cho nút biên. |
-| **Member 4** | **Phần B (Khắc phục)** | Hoàn thiện `src/rewiring/ricci_margin.py`; tinh chỉnh margin loss, thử nghiệm trên Elliptic Bitcoin dataset. |
-| **Member 5** | **Điều phối & Viết bài** | Quản lý tiến độ, viết khung bản thảo LaTeX (`paper/`), theo dõi CFP WSDM 2027 Workshop, tổng hợp bảng số liệu. |
+Toàn bộ 5 bộ dữ liệu trong bài báo (kể cả Elliptic Bitcoin) đều được hỗ trợ tải tự động trực tiếp từ kho lưu trữ. Bạn chỉ cần dán lệnh sau vào terminal là toàn bộ dữ liệu sẽ được tải về thư mục `data/`:
+
+```bash
+# Tải toàn bộ 5 bộ benchmark dataset (Cora, Citeseer, Roman-Empire, Amazon-Ratings, Elliptic):
+python -m src.download_data --dataset all
+```
+
+Hoặc tải riêng từng bộ dữ liệu:
+```bash
+# Tải Cora
+python -m src.download_data --dataset cora
+
+# Tải Citeseer
+python -m src.download_data --dataset citeseer
+
+# Tải Roman-Empire (Heterophilic)
+python -m src.download_data --dataset roman-empire
+
+# Tải Amazon-Ratings (Heterophilic)
+python -m src.download_data --dataset amazon-ratings
+
+# Tải Elliptic Bitcoin Dataset (Financial fraud)
+python -m src.download_data --dataset elliptic
+```
+
+### Thông tin các bộ dữ liệu:
+* **Cora & Citeseer:** Mạng lưới trích dẫn đồng nhất (Homophilic).
+* **Roman-Empire & Amazon-Ratings:** Benchmark đồ thị dị đồng (Heterophilic) từ bài báo Platonov et al. (ICLR 2023).
+* **Elliptic Bitcoin Dataset:** Mạng lưới giao dịch tài chính Bitcoin phát hiện gian lận rửa tiền (Weber et al., 2019). Nguồn công khai: https://data.pyg.org/datasets/elliptic hoặc https://www.kaggle.com/datasets/ellipticco/elliptic-data-set
 
 ---
 
 ## 4. Hướng dẫn Cài đặt Môi trường (Environment Setup)
 
-### Bước 1: Khởi tạo và kích hoạt Virtual Environment (Khuyến nghị Python 3.10 hoặc 3.11)
+### 4.1. Lựa chọn Phần cứng: GPU RTX 2060 cá nhân vs Google Colab
+* **Khuyến nghị chính:** **Nên chạy trực tiếp trên GPU NVIDIA GeForce RTX 2060 (6GB VRAM) của bạn.**
+  * *Lý do:* Không bị giới hạn thời gian chạy (timeout), không tốn compute units, code và debug trực tiếp không cần đồng bộ qua Google Drive / GitHub, độ trễ 0ms. Dung lượng 6GB VRAM của RTX 2060 hoàn toàn đáp ứng tốt toàn bộ các tập dữ liệu Cora, Citeseer, Roman-Empire và các time-step của Elliptic Bitcoin.
+* **Khi nào nên dùng Google Colab?**
+  * Chỉ khi bạn cần treo máy chạy lưới tham số lớn (grid search nhiều seed liên tục qua đêm) và muốn giải phóng máy tính cá nhân cho công việc khác.
+
+### 4.2. Các bước cài đặt
+
+#### Bước 1: Khởi tạo và kích hoạt Virtual Environment (Khuyến nghị Python 3.10 hoặc 3.11)
 ```bash
 # Trên Windows PowerShell:
 python -m venv .venv
@@ -80,61 +117,66 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### Bước 2: Cài đặt PyTorch với hỗ trợ GPU (NVIDIA CUDA)
-Nếu máy bạn có GPU NVIDIA (như RTX 2060, 3060, 4060, T4 Colab), hãy cài bản PyTorch CUDA tương ứng:
+#### Bước 2: Cài đặt PyTorch với hỗ trợ GPU (NVIDIA CUDA 12.1)
 ```bash
-# Cài đặt PyTorch CUDA 12.1:
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-
-# Hoặc nếu dùng CUDA 11.8:
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
 ```
 
-### Bước 3: Cài đặt toàn bộ các thư viện còn lại qua `requirements.txt`
+#### Bước 3: Cài đặt toàn bộ các thư viện còn lại qua `requirements.txt`
 ```bash
 pip install -r requirements.txt
 ```
 
-> **Ghi chú về `GraphRicciCurvature`:**
-> Code trong `src/rewiring/ricci_margin.py` đã được tích hợp sẵn công thức giải tích unweighted Forman-Ricci:
-> $$F(u, v) = 4 - d(u) - d(v) + 3 \cdot \Delta(u, v)$$
-> nên hệ thống vẫn chạy ổn định ngay cả khi môi trường chưa cài được bản C-extension của `GraphRicciCurvature`.
+#### Bước 4: Đăng ký Kernel cho Jupyter Notebook
+```bash
+python -m ipykernel install --user --name curvcomfy --display-name "Python 3.11 (CurvComFy .venv)"
+```
 
 ---
 
 ## 5. Hướng dẫn Chạy Thử nghiệm (Quickstart)
 
-Tất cả các thực nghiệm được điều khiển thông qua `src/train.py` hoặc truyền file cấu hình YAML trong thư mục `configs/`.
+### 5.1. Phân tích tương tác qua Jupyter Notebook (Khuyến nghị cho nghiên cứu)
+Mở file `notebooks/diagnostic_boundary_analysis.ipynb` trong IDE, chọn kernel `Python 3.11 (CurvComFy .venv)`:
+* Từng cell sẽ thực hiện: nạp dữ liệu, tách nút biên, tính phân phối độ cong Forman-Ricci, huấn luyện so sánh Raw GCN vs ComFy vs CurvComFy, và vẽ biểu đồ kết quả trực tiếp.
 
-### 5.1. Chạy nhanh phương pháp đề xuất (CurvComFy) trên tập Cora:
-```bash
-python -m src.train --config configs/cora_default.yaml
-```
-
-### 5.2. Chạy baseline GCN nguyên bản (không rewiring):
-```bash
-python -m src.train --dataset Cora --method none --model gcn --epochs 150
-```
-
-### 5.3. Chạy baseline ComFy gốc (xóa liên cụm Louvain):
-```bash
-python -m src.train --dataset Cora --method comfy --model gcn --epochs 150
-```
-
-### 5.4. Chạy mô hình với GAT:
-```bash
-python -m src.train --dataset Cora --method curvcomfy --model gat --epochs 150
-```
+### 5.2. Chạy nhanh qua dòng lệnh (CLI)
+* **Chạy phương pháp đề xuất (CurvComFy) theo file cấu hình:**
+  ```bash
+  python -m src.train --config configs/cora_default.yaml
+  ```
+* **Chạy thí nghiệm chẩn đoán đa seed (Part A diagnostic batch):**
+  ```bash
+  python -m src.analysis.run_diagnostic --dataset Cora --epochs 100 --seeds 42 43 44 45 46
+  ```
+* **Chạy baseline GCN nguyên bản (không rewiring):**
+  ```bash
+  python -m src.train --dataset Cora --method none --model gcn --epochs 150
+  ```
+* **Chạy baseline ComFy gốc (xóa liên cụm Louvain):**
+  ```bash
+  python -m src.train --dataset Cora --method comfy --model gcn --epochs 150
+  ```
 
 ---
 
-## 6. Checklist Hành động Tuần 1
+## 6. Phân công Công việc (Kế hoạch Nhóm 5 người)
+
+| Thành viên | Nhiệm vụ chính | Phạm vi code phụ trách |
+| :--- | :--- | :--- |
+| **Member 1 & 2** | **Tái lập Baseline** | Hoàn thiện `src/rewiring/sdrf.py`, `src/rewiring/fosr.py`; tái lập kết quả GCN, GAT, SDRF, FoSR, ComFy trên Cora, Citeseer, Roman-Empire với sai số +/- 2%. |
+| **Member 3** | **Phần A (Chẩn đoán)** | Phát triển và thực nghiệm với `src/analysis/`; đo Dirichlet energy và vẽ biểu đồ GNNExplainer cho nút biên. |
+| **Member 4** | **Phần B (Khắc phục)** | Hoàn thiện `src/rewiring/ricci_margin.py`; tinh chỉnh margin loss, thử nghiệm trên Elliptic Bitcoin dataset. |
+| **Member 5** | **Điều phối & Viết bài** | Quản lý tiến độ, viết khung bản thảo LaTeX (`paper/`), theo dõi CFP WSDM 2027 Workshop, tổng hợp bảng số liệu. |
+
+---
+
+## 7. Checklist Hành động Tuần 1
 
 - [x] Tạo cấu trúc thư mục chuẩn và khởi tạo các module: `src/models.py`, `src/train.py`, `src/evaluate.py`, `src/rewiring/`, `src/analysis/`.
-- [x] Cài đặt môi trường virtualenv `.venv` và lập danh sách `requirements.txt`.
-- [x] Tạo file cấu hình mẫu `configs/cora_default.yaml` và cập nhật tài liệu `README.md`.
-- [ ] **Mọi người trong nhóm:** Clone repo, kích hoạt `.venv`, cài dependencies và chạy thử lệnh Quickstart ở mục 5.1 trên máy cá nhân/Colab.
-- [ ] **Member 1 & 2 (Baseline):** Đọc kỹ paper ComFy và SDRF, chuẩn bị lấy code chính thức của Topping et al. (`SDRF`) và Karhadkar et al. (`FoSR`).
-- [ ] **Member 3 (Phần A):** Chạy thử `src/analysis/dirichlet_energy.py` trên Cora trước và sau khi chạy ComFy, ghi nhận sự khác biệt về Dirichlet Energy của nút biên.
-- [ ] **Member 4 (Phần B):** Chạy thử nghiệm phân phối curvature trên Cora và tải dataset Elliptic Bitcoin.
-- [ ] **Member 5 (Lead):** Theo dõi trang CFP Workshop WSDM 2027 (wsdm-conference.org/2027) để nắm hạn nộp bài.
+- [x] Cài đặt môi trường virtualenv `.venv` với PyTorch GPU CUDA 12.1 và `requirements.txt`.
+- [x] Tạo notebook tương tác `notebooks/diagnostic_boundary_analysis.ipynb` và đăng ký kernel ipykernel.
+- [x] Thêm hướng dẫn nguồn dữ liệu chi tiết tại `data/README.md` và `README.md`.
+- [x] Chạy thử nghiệm chẩn đoán qua 5 seed trên Cora xác nhận giả thuyết Phần A & Phần B.
+- [ ] Chạy thử nghiệm trên tập dữ liệu tiếp theo (Citeseer / Roman-Empire).
+- [ ] Tải dataset Elliptic Bitcoin và tích hợp loader cho bài toán phát hiện gian lận.
