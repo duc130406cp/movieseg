@@ -2,5 +2,5 @@
 # movieseg Requirements
 # ==============================================================================
 # Chốt phiên bản cụ thể sau khi kiểm tra môi trường cài đặt của nhóm.
-# Tham khảo danh sách đề xuất trong references/project_proposal_movielens.md.
+# Tham khảo danh sách đề xuất trong references/cluster_aware_movie_recommendation_proposal.md.
 # ==============================================================================

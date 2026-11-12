@@ -1,5 +1,6 @@
-# movieseg — Phân tích khán giả và gợi ý phim trên MovieLens
+# movieseg — Cluster-Aware Movie Recommendation on MovieLens
 
+> Gợi ý phim theo cụm người xem trên MovieLens: kết hợp phân khúc người dùng, luật kết hợp và Matrix Factorization  
 > Đồ án môn **Khai phá và phân tích dữ liệu**
 
 ## Mục tiêu dự án
