@@ -44,23 +44,13 @@ results/*
 .DS_Store
 Thumbs.db
 
-# LaTeX temp files (in paper/)
-paper/*.aux
-paper/*.bbl
-paper/*.blg
-paper/*.log
-paper/*.out
-paper/*.toc
-paper/*.synctex.gz
+# Node / Next.js (for ui/)
+node_modules/
+.next/
+out/
 
-# Documents & Office files (ignore proposal/plan docx)
-*.docx
-*.doc
-*.pptx
-*.xlsx
-~$*.docx
-~$*.doc
-Plan.docx
+# Local reference documents (proposal, specs for devs & agents)
+references/
 
 # Testing & temporary
 .pytest_cache/
