@@ -77,7 +77,7 @@ load_artifacts()
 
 class ColdStartRequest(BaseModel):
     favorite_movie_ids: List[int] = Field(..., description="List of movie IDs liked by user")
-    k: int = Field(default=10, ge=1, le=50)
+    k: int = Field(default=10, ge=1, le=100)
 
 
 @app.get("/health")
@@ -87,6 +87,38 @@ def health_check():
         "status": "healthy",
         "artifacts_version": "v1",
         "models_loaded": loaded,
+    }
+
+
+@app.get("/movies")
+def get_movies(
+    q: Optional[str] = Query(default=None, description="Keyword to search in movie title"),
+    genre: Optional[str] = Query(default=None, description="Filter by genre"),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    movies_df: Optional[pd.DataFrame] = artifacts.get("movies_df")
+    if movies_df is None:
+        raise HTTPException(status_code=503, detail="Movies metadata not loaded")
+
+    filtered = movies_df
+    if q and q.strip():
+        filtered = filtered[filtered["title"].str.contains(q.strip(), case=False, na=False)]
+    if genre and genre.strip():
+        filtered = filtered[filtered["genres"].str.contains(genre.strip(), case=False, na=False)]
+
+    results = []
+    for _, row in filtered.head(limit).iterrows():
+        results.append(
+            {
+                "movie_id": int(row["movie_id"]),
+                "title": str(row["title"]),
+                "genres": str(row["genres"]),
+            }
+        )
+
+    return {
+        "total": len(results),
+        "movies": results,
     }
 
 
@@ -123,7 +155,7 @@ def get_user_cluster(user_id: int):
 @app.get("/users/{user_id}/recommendations")
 def get_recommendations(
     user_id: int,
-    k: int = Query(default=10, ge=1, le=50),
+    k: int = Query(default=10, ge=1, le=100),
     model: str = Query(default="cluster", pattern="^(cluster|mf|baseline)$"),
 ):
     if model == "cluster":
@@ -240,8 +272,8 @@ def get_rules(
     movies_dict = artifacts.get("movies_dict", {})
     results = []
     for _, row in filtered.head(limit).iterrows():
-        ant_ids = list(row["antecedents"])
-        con_ids = list(row["consequents"])
+        ant_ids = [int(mid) for mid in row["antecedents"]]
+        con_ids = [int(mid) for mid in row["consequents"]]
 
         ant_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in ant_ids]
         con_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in con_ids]

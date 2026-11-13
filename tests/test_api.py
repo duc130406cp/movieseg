@@ -40,6 +40,14 @@ def test_recommendations_endpoint():
     assert "title" in data["recommendations"][0]
 
 
+def test_movies_endpoint():
+    response = client.get("/movies?q=Toy&limit=5")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] > 0
+    assert any("Toy Story" in m["title"] for m in data["movies"])
+
+
 def test_cold_start_endpoint():
     payload = {"favorite_movie_ids": [1, 2], "k": 3}
     response = client.post("/recommend/cold-start", json=payload)
