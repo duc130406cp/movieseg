@@ -1,0 +1,261 @@
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+import joblib
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from src.preprocessing import get_unique_genres
+
+MODELS_DIR = Path("models/v1")
+
+app = FastAPI(
+    title="Cluster-Aware Movie Recommendation API",
+    version="1.0.0",
+    description="API for MovieLens user segmentation, association rules and cluster-aware recommendation.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Global in-memory cache
+artifacts: Dict[str, Any] = {}
+
+
+def load_artifacts():
+    if not (MODELS_DIR / "metrics.json").exists():
+        return
+
+    with open(MODELS_DIR / "metrics.json", "r", encoding="utf-8") as f:
+        artifacts["metrics"] = json.load(f)
+
+    if (MODELS_DIR / "movies_meta.parquet").exists():
+        movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
+        artifacts["movies_df"] = movies_df
+        artifacts["movies_dict"] = movies_df.set_index("movie_id").to_dict(orient="index")
+        artifacts["all_genres"] = get_unique_genres(movies_df)
+
+    if (MODELS_DIR / "users_meta.parquet").exists():
+        users_df = pd.read_parquet(MODELS_DIR / "users_meta.parquet")
+        artifacts["users_dict"] = users_df.set_index("user_id").to_dict(orient="index")
+
+    if (MODELS_DIR / "user_clusters.parquet").exists():
+        uc_df = pd.read_parquet(MODELS_DIR / "user_clusters.parquet")
+        artifacts["user_clusters"] = uc_df.set_index("user_id")["cluster"].to_dict()
+
+    if (MODELS_DIR / "cluster_profiles.parquet").exists():
+        artifacts["cluster_profiles"] = pd.read_parquet(MODELS_DIR / "cluster_profiles.parquet")
+
+    if (MODELS_DIR / "global_rules.parquet").exists():
+        artifacts["rules_df"] = pd.read_parquet(MODELS_DIR / "global_rules.parquet")
+    else:
+        artifacts["rules_df"] = pd.DataFrame()
+
+    if (MODELS_DIR / "cluster_model.joblib").exists():
+        artifacts["cluster_model"] = joblib.load(MODELS_DIR / "cluster_model.joblib")
+
+    if (MODELS_DIR / "baseline_model.joblib").exists():
+        artifacts["baseline_model"] = joblib.load(MODELS_DIR / "baseline_model.joblib")
+
+    if (MODELS_DIR / "global_mf.joblib").exists():
+        artifacts["global_mf"] = joblib.load(MODELS_DIR / "global_mf.joblib")
+
+    if (MODELS_DIR / "cluster_mf.joblib").exists():
+        artifacts["cluster_mf"] = joblib.load(MODELS_DIR / "cluster_mf.joblib")
+
+
+load_artifacts()
+
+
+class ColdStartRequest(BaseModel):
+    favorite_movie_ids: List[int] = Field(..., description="List of movie IDs liked by user")
+    k: int = Field(default=10, ge=1, le=50)
+
+
+@app.get("/health")
+def health_check():
+    loaded = [k for k in ["baseline_model", "global_mf", "cluster_mf", "cluster_model"] if k in artifacts]
+    return {
+        "status": "healthy",
+        "artifacts_version": "v1",
+        "models_loaded": loaded,
+    }
+
+
+@app.get("/models/metrics")
+def get_metrics():
+    if "metrics" not in artifacts:
+        raise HTTPException(status_code=503, detail="Metrics artifact not loaded")
+    return artifacts["metrics"]
+
+
+@app.get("/users/{user_id}/cluster")
+def get_user_cluster(user_id: int):
+    user_clusters = artifacts.get("user_clusters", {})
+    if user_id not in user_clusters:
+        raise HTTPException(status_code=404, detail=f"User {user_id} not found in cluster map")
+
+    c_id = int(user_clusters[user_id])
+    profiles_df: pd.DataFrame = artifacts.get("cluster_profiles")
+    profile_str = ""
+    if profiles_df is not None:
+        match = profiles_df[profiles_df["cluster"] == c_id]
+        if not match.empty:
+            profile_str = match.iloc[0]["top_genres"]
+
+    user_meta = artifacts.get("users_dict", {}).get(user_id, {})
+    return {
+        "user_id": user_id,
+        "cluster": c_id,
+        "cluster_description": profile_str,
+        "demographics": user_meta,
+    }
+
+
+@app.get("/users/{user_id}/recommendations")
+def get_recommendations(
+    user_id: int,
+    k: int = Query(default=10, ge=1, le=50),
+    model: str = Query(default="cluster", pattern="^(cluster|mf|baseline)$"),
+):
+    if model == "cluster":
+        rec_model = artifacts.get("cluster_mf")
+    elif model == "mf":
+        rec_model = artifacts.get("global_mf")
+    else:
+        rec_model = artifacts.get("baseline_model")
+
+    if rec_model is None:
+        raise HTTPException(status_code=503, detail=f"Model '{model}' is not loaded")
+
+    rec_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=k)]
+    movies_dict = artifacts.get("movies_dict", {})
+
+    results = []
+    for mid in rec_ids:
+        meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
+        pred_score = float(rec_model.predict_one(user_id, mid))
+        results.append(
+            {
+                "movie_id": int(mid),
+                "title": str(meta.get("title", "Unknown Title")),
+                "genres": str(meta.get("genres", "")),
+                "predicted_rating": round(pred_score, 2),
+            }
+        )
+
+    return {
+        "user_id": int(user_id),
+        "model": model,
+        "k": int(k),
+        "recommendations": results,
+    }
+
+
+@app.post("/recommend/cold-start")
+def cold_start_recommend(request: ColdStartRequest):
+    movies_dict = artifacts.get("movies_dict", {})
+    all_genres = artifacts.get("all_genres", [])
+    cluster_model = artifacts.get("cluster_model")
+    cluster_mf = artifacts.get("cluster_mf")
+
+    if not cluster_model or not cluster_mf or not all_genres:
+        raise HTTPException(status_code=503, detail="Required artifacts not loaded")
+
+    # Build genre representation for favorite movies
+    genre_counts = {g: 0 for g in all_genres}
+    valid_favs = set()
+    for mid in request.favorite_movie_ids:
+        mid = int(mid)
+        if mid in movies_dict:
+            valid_favs.add(mid)
+            genres_str = movies_dict[mid].get("genres", "")
+            for g in genres_str.split("|"):
+                if g in genre_counts:
+                    genre_counts[g] += 1
+
+    total_genres = sum(genre_counts.values())
+    if total_genres > 0:
+        vector = np.array([[genre_counts[g] / total_genres for g in all_genres]])
+    else:
+        vector = np.zeros((1, len(all_genres)))
+
+    predicted_cluster = int(cluster_model.predict(vector)[0])
+
+    profiles_df: pd.DataFrame = artifacts.get("cluster_profiles")
+    profile_str = ""
+    if profiles_df is not None:
+        match = profiles_df[profiles_df["cluster"] == predicted_cluster]
+        if not match.empty:
+            profile_str = str(match.iloc[0]["top_genres"])
+
+    # Recommend top items from cluster MF
+    c_model = cluster_mf.cluster_mf_models.get(predicted_cluster, cluster_mf.global_mf)
+    rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=request.k, exclude_items=valid_favs)]
+
+    results = []
+    for mid in rec_ids:
+        meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
+        results.append(
+            {
+                "movie_id": int(mid),
+                "title": str(meta.get("title", "Unknown Title")),
+                "genres": str(meta.get("genres", "")),
+            }
+        )
+
+    return {
+        "predicted_cluster": int(predicted_cluster),
+        "cluster_description": profile_str,
+        "recommendations": results,
+    }
+
+
+@app.get("/rules")
+def get_rules(
+    movie_id: Optional[int] = Query(default=None),
+    min_lift: float = Query(default=1.0, ge=0.0),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    rules_df: pd.DataFrame = artifacts.get("rules_df", pd.DataFrame())
+    if rules_df.empty:
+        return {"total": 0, "rules": []}
+
+    filtered = rules_df[rules_df["lift"] >= min_lift]
+
+    if movie_id is not None:
+        filtered = filtered[
+            filtered["antecedents"].apply(lambda items: movie_id in items)
+            | filtered["consequents"].apply(lambda items: movie_id in items)
+        ]
+
+    movies_dict = artifacts.get("movies_dict", {})
+    results = []
+    for _, row in filtered.head(limit).iterrows():
+        ant_ids = list(row["antecedents"])
+        con_ids = list(row["consequents"])
+
+        ant_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in ant_ids]
+        con_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in con_ids]
+
+        results.append(
+            {
+                "antecedent_ids": ant_ids,
+                "antecedent_titles": ant_titles,
+                "consequent_ids": con_ids,
+                "consequent_titles": con_titles,
+                "support": round(float(row["support"]), 4),
+                "confidence": round(float(row["confidence"]), 4),
+                "lift": round(float(row["lift"]), 4),
+            }
+        )
+
+    return {"total": len(results), "rules": results}

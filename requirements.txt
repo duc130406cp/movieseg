@@ -1,6 +1,23 @@
-# ==============================================================================
-# movieseg Requirements
-# ==============================================================================
-# Chốt phiên bản cụ thể sau khi kiểm tra môi trường cài đặt của nhóm.
-# Tham khảo danh sách đề xuất trong references/cluster_aware_movie_recommendation_proposal.md.
-# ==============================================================================
+# Core data processing & scientific computing
+numpy>=1.24.0
+pandas>=2.0.0
+scipy>=1.10.0
+
+# Machine learning & association rules
+scikit-learn>=1.3.0
+mlxtend>=0.22.0
+
+# Visualization & export
+matplotlib>=3.7.0
+seaborn>=0.12.0
+joblib>=1.3.0
+
+# API serving
+fastapi>=0.100.0
+uvicorn>=0.23.0
+pydantic>=2.0.0
+
+# Testing & utilities
+pytest>=7.4.0
+requests>=2.31.0
+tqdm>=4.65.0
