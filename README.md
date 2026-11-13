@@ -109,53 +109,57 @@ Dữ liệu sẽ được tải về và giải nén vào thư mục `data/raw/m
 
 ---
 
-## Cách chạy bài tập lớn
+## Chạy notebook và demo
 
-### 1. Xem và chạy các notebook thí nghiệm
-Các bước thực hiện được chia thành 5 notebook trong thư mục `notebooks/`:
+### Bước 1: Huấn luyện và sinh model artifacts
+Backend cần các file mô hình và metadata đã được huấn luyện để có thể phục vụ dự đoán.
 
-1. `notebooks/01_eda.ipynb`: Phân tích phân phối điểm, độ thưa, đuôi dài và nhân khẩu học.
-2. `notebooks/02_clustering.ipynb`: Phân cụm khán giả, chọn $k$, trực quan hóa PCA và kiểm định Chi-square.
-3. `notebooks/03_association_rules.ipynb`: Khai phá luật kết hợp toàn cục và theo từng cụm.
-4. `notebooks/04_recommender_models.ipynb`: Huấn luyện Baseline, Global MF, Cluster MF và so sánh kết quả.
-5. `notebooks/05_evaluation_and_insights.ipynb`: Thử nghiệm phân cụm trên vector ẩn $p_u$, mô phỏng cold-start và trả lời câu hỏi nghiên cứu.
+**Thao tác trong VS Code:**
+Mở các file trong thư mục `notebooks/` bằng giao diện VS Code và chọn **Run All** (hoặc bấm biểu tượng chạy tất cả cell trên thanh công cụ notebook):
+- `notebooks/01_eda.ipynb`: Phân tích khám phá dữ liệu, phân phối điểm và độ thưa ma trận.
+- `notebooks/02_clustering.ipynb`: Phân cụm khán giả, chọn số cụm k và kiểm định nhân khẩu học (RQ1).
+- `notebooks/03_association_rules.ipynb`: Khai phá luật kết hợp toàn cục và theo từng cụm (RQ2).
+- `notebooks/04_recommender_models.ipynb`: Huấn luyện Baseline, Global MF, Cluster MF và so sánh độ đo (RQ3).
+- `notebooks/05_evaluation_and_insights.ipynb`: Phân cụm không gian ẩn, mô phỏng cold-start và tổng kết.
 
-Các file đã có sẵn kết quả chạy. Có thể mở xem trực tiếp trên VS Code hoặc khởi động Jupyter:
-
-```bash
-jupyter lab notebooks/
-```
-
-### 2. Huấn luyện offline từ dòng lệnh
-Nếu muốn chạy lại toàn bộ pipeline để xuất các file mô hình và metrics vào `models/v1/`:
+**Lệnh tự động chạy trong Terminal của VS Code:**
+Nếu muốn chạy tự động toàn bộ pipeline huấn luyện và xuất các file mô hình vào `models/v1/` mà không cần mở từng notebook:
 
 ```bash
 python -m src.train --out models/v1
 ```
 
-Kết quả xuất ra gồm:
+Quá trình này sẽ sinh ra:
 - Các file mô hình: `baseline_model.joblib`, `global_mf.joblib`, `cluster_mf.joblib`, `cluster_model.joblib`
-- Các bảng dữ liệu: `cluster_profiles.parquet`, `user_clusters.parquet`, `movies_meta.parquet`, `users_meta.parquet`
+- Các bảng metadata: `cluster_profiles.parquet`, `user_clusters.parquet`, `movies_meta.parquet`, `users_meta.parquet`
 - File kết quả đánh giá: `metrics.json`
 
-### 3. Khởi chạy API
-Chạy dịch vụ FastAPI để phục vụ mô hình:
+Hoặc nếu muốn chạy tự động và cập nhật lại toàn bộ các notebook trực tiếp từ terminal:
+
+```powershell
+Get-ChildItem notebooks/*.ipynb | ForEach-Object { python -m jupyter nbconvert --to notebook --execute --inplace $_.FullName }
+```
+
+### Bước 2: Chạy Backend
+Mở một cửa sổ Terminal mới trong VS Code:
 
 ```bash
 uvicorn api.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-- Kiểm tra API hoạt động: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
-- Xem tài liệu Swagger: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- Xem bảng metrics: [http://127.0.0.1:8000/models/metrics](http://127.0.0.1:8000/models/metrics)
+Backend sẽ khởi chạy tại:
+- Kiểm tra trạng thái: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+- API Documentation (Swagger): [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- Bảng metrics mô hình: [http://127.0.0.1:8000/models/metrics](http://127.0.0.1:8000/models/metrics)
 
 Một số endpoint chính:
 - `GET /users/{user_id}/cluster`: Xem người dùng thuộc cụm nào và đặc trưng cụm.
-- `GET /users/{user_id}/recommendations?k=10&model=cluster`: Gợi ý danh sách 10 phim theo mô hình (chọn `cluster`, `mf` hoặc `baseline`).
-- `POST /recommend/cold-start`: Gửi danh sách vài phim đã thích, hệ thống gán cụm và trả về gợi ý.
+- `GET /users/{user_id}/recommendations?k=10&model=cluster`: Gợi ý top-10 phim theo mô hình (`cluster`, `mf` hoặc `baseline`).
+- `POST /recommend/cold-start`: Gửi danh sách phim yêu thích của người dùng mới, hệ thống gán cụm và trả về gợi ý.
 - `GET /rules?movie_id=260&min_lift=1.2`: Tra cứu các luật kết hợp liên quan đến một bộ phim.
 
-### 4. Chạy kiểm thử tự động
+### Bước 3: Chạy kiểm thử tự động
+Mở một cửa sổ Terminal và chạy:
 
 ```bash
 python -m pytest tests/
