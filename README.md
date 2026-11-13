@@ -82,88 +82,58 @@ movieseg/
 ## Hướng dẫn cài đặt
 
 ### 1. Yêu cầu hệ thống
-- Python 3.10 hoặc 3.11
-- Node.js (nếu chạy phần web trong thư mục `ui/`)
-- Bộ dữ liệu MovieLens 1M (tải tự động bằng script có sẵn)
+- **Python 3.11** (khuyến nghị quản lý bằng Miniconda/Conda)
+- **Node.js** và **npm**
+- **Dataset:** MovieLens 1M (tải tự động bằng script có sẵn)
 
 ### 2. Cài đặt môi trường Python
+Tạo một môi trường Python 3.11 cho dự án bằng Miniconda/Conda hoặc công cụ quản lý môi trường tương đương. Sau đó mở terminal tại thư mục gốc của dự án và cài các thư viện cần thiết:
 
 ```bash
-# Tạo môi trường ảo
-python -m venv .venv
-
-# Kích hoạt môi trường (Windows PowerShell)
-.venv\Scripts\Activate.ps1
-
-# Cài đặt các thư viện cần thiết
 pip install -r requirements.txt
-```
-
-### 3. Tải dữ liệu MovieLens 1M
-
-```bash
 python -m src.download_data --dataset ml-1m
 ```
 
-Dữ liệu sẽ được tải về và giải nén vào thư mục `data/raw/ml-1m/`.
+Nếu không dùng Conda, có thể dùng công cụ quản lý môi trường Python khác, miễn là môi trường đó dùng Python 3.11 và đã cài đủ file `requirements.txt` của dự án.
 
----
+## Chạy Notebook/Demo
 
-## Chạy notebook và demo
+### Bước 1: Huấn luyện và sinh Model Artifacts
+Backend cần mô hình máy học đã được huấn luyện để có thể dự đoán. Mở và chạy toàn bộ các cell trong Notebook:
 
-### Bước 1: Huấn luyện và sinh model artifacts
-Backend cần các file mô hình và metadata đã được huấn luyện để có thể phục vụ dự đoán.
+**Thao tác**: Mở các file trong thư mục `notebooks/` (hoặc chạy lệnh `python -m src.train --out models/v1`) bằng VS Code và chọn **Run All** để chạy toàn bộ các cell.
 
-**Thao tác trong VS Code:**
-Mở các file trong thư mục `notebooks/` bằng giao diện VS Code và chọn **Run All** (hoặc bấm biểu tượng chạy tất cả cell trên thanh công cụ notebook):
-- `notebooks/01_eda.ipynb`: Phân tích khám phá dữ liệu, phân phối điểm và độ thưa ma trận.
-- `notebooks/02_clustering.ipynb`: Phân cụm khán giả, chọn số cụm k và kiểm định nhân khẩu học (RQ1).
-- `notebooks/03_association_rules.ipynb`: Khai phá luật kết hợp toàn cục và theo từng cụm (RQ2).
-- `notebooks/04_recommender_models.ipynb`: Huấn luyện Baseline, Global MF, Cluster MF và so sánh độ đo (RQ3).
-- `notebooks/05_evaluation_and_insights.ipynb`: Phân cụm không gian ẩn, mô phỏng cold-start và tổng kết.
-
-**Lệnh tự động chạy trong Terminal của VS Code:**
-Nếu muốn chạy tự động toàn bộ pipeline huấn luyện và xuất các file mô hình vào `models/v1/` mà không cần mở từng notebook:
-
-```bash
-python -m src.train --out models/v1
-```
-
-Quá trình này sẽ sinh ra:
-- Các file mô hình: `baseline_model.joblib`, `global_mf.joblib`, `cluster_mf.joblib`, `cluster_model.joblib`
-- Các bảng metadata: `cluster_profiles.parquet`, `user_clusters.parquet`, `movies_meta.parquet`, `users_meta.parquet`
-- File kết quả đánh giá: `metrics.json`
-
-Hoặc nếu muốn chạy tự động và cập nhật lại toàn bộ các notebook trực tiếp từ terminal:
-
-```powershell
-Get-ChildItem notebooks/*.ipynb | ForEach-Object { python -m jupyter nbconvert --to notebook --execute --inplace $_.FullName }
-```
+*Quá trình này sẽ phân tích dữ liệu, huấn luyện các mô hình Baseline, Matrix Factorization, Cluster MF và xuất các file cần thiết vào thư mục `models/v1/`.*
 
 ### Bước 2: Chạy Backend
-Mở một cửa sổ Terminal mới trong VS Code:
+Mở một cửa sổ Terminal mới:
 
 ```bash
-uvicorn api.main:app --host 127.0.0.1 --port 8000 --reload
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
 Backend sẽ khởi chạy tại:
 - Kiểm tra trạng thái: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
 - API Documentation (Swagger): [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- Bảng metrics mô hình: [http://127.0.0.1:8000/models/metrics](http://127.0.0.1:8000/models/metrics)
 
-Một số endpoint chính:
-- `GET /users/{user_id}/cluster`: Xem người dùng thuộc cụm nào và đặc trưng cụm.
-- `GET /users/{user_id}/recommendations?k=10&model=cluster`: Gợi ý top-10 phim theo mô hình (`cluster`, `mf` hoặc `baseline`).
-- `POST /recommend/cold-start`: Gửi danh sách phim yêu thích của người dùng mới, hệ thống gán cụm và trả về gợi ý.
-- `GET /rules?movie_id=260&min_lift=1.2`: Tra cứu các luật kết hợp liên quan đến một bộ phim.
+### Bước 3: Chạy Frontend (Next.js)
+Mở cửa sổ Terminal thứ 2:
 
-### Bước 3: Chạy kiểm thử tự động
-Mở một cửa sổ Terminal và chạy:
-
-```bash
-python -m pytest tests/
+```powershell
+cd ui
+npm install
+npm run dev
 ```
+
+Nếu PowerShell báo `running scripts is disabled ...` khi chạy `npm`, dùng:
+
+```powershell
+cd ui
+npm.cmd install
+npm.cmd run dev
+```
+
+Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)**
 
 ---
 
