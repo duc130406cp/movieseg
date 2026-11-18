@@ -17,9 +17,10 @@ def test_metrics_endpoint():
     response = client.get("/models/metrics")
     assert response.status_code == 200
     data = response.json()
-    assert "baseline" in data
-    assert "global_mf" in data
-    assert "cluster_aware_mf" in data
+    assert "baseline" in data["models"]
+    assert "RMSE" in data["models"]["baseline"]
+    assert "global_mf" in data["models"]
+    assert "cluster_aware_mf" in data["models"]
 
 
 def test_user_cluster_endpoint():
