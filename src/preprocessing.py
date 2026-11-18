@@ -39,13 +39,12 @@ OCCUPATION_LABELS: Dict[int, str] = {
 }
 
 
-def load_raw_movielens_1m(data_dir: Path) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_raw_movielens_metadata(data_dir: Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
     data_dir = Path(data_dir)
     users_path = data_dir / "users.dat"
     movies_path = data_dir / "movies.dat"
-    ratings_path = data_dir / "ratings.dat"
 
-    if not (users_path.exists() and movies_path.exists() and ratings_path.exists()):
+    if not (users_path.exists() and movies_path.exists()):
         raise FileNotFoundError(f"Missing required MovieLens 1M .dat files in {data_dir}")
 
     users = pd.read_csv(
@@ -67,6 +66,16 @@ def load_raw_movielens_1m(data_dir: Path) -> Tuple[pd.DataFrame, pd.DataFrame, p
         encoding="latin-1",
         dtype={"movie_id": int, "title": str, "genres": str},
     )
+
+    return users, movies
+
+
+def load_raw_movielens_1m(data_dir: Path) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    data_dir = Path(data_dir)
+    users, movies = load_raw_movielens_metadata(data_dir)
+    ratings_path = data_dir / "ratings.dat"
+    if not ratings_path.exists():
+        raise FileNotFoundError(f"Missing required MovieLens 1M .dat files in {data_dir}")
 
     ratings = pd.read_csv(
         ratings_path,

@@ -1,6 +1,16 @@
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Protocol, Sequence, Set, Tuple
 import numpy as np
 import pandas as pd
+
+
+class Recommender(Protocol):
+    all_items: Sequence[int]
+
+    def predict(self, df: pd.DataFrame) -> np.ndarray: ...
+
+    def recommend(
+        self, user_id: int, k: int = 10, exclude_items: Optional[Set[int]] = None
+    ) -> List[int]: ...
 
 
 def compute_rmse(actual: np.ndarray, predicted: np.ndarray) -> float:
@@ -62,6 +72,77 @@ def compute_catalog_coverage(
         for item in rec_items[:k]:
             recommended_unique.add(item)
     return float(len(recommended_unique) / len(all_movie_ids))
+
+
+def evaluate(
+    model: Recommender,
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    k: int = 10,
+    users: Optional[Iterable[int]] = None,
+    *,
+    popularity_train: Optional[pd.DataFrame] = None,
+    movie_genres: Optional[Mapping[int, Set[str]]] = None,
+) -> Dict[str, float]:
+    eligible_users = None if users is None else set(users)
+    rating_rows = test if eligible_users is None else test[test["user_id"].isin(eligible_users)]
+    predictions = model.predict(rating_rows)
+    actual = rating_rows["rating"].to_numpy(dtype=float)
+    rmse = compute_rmse(actual, predictions) if len(actual) else 0.0
+    mae = compute_mae(actual, predictions) if len(actual) else 0.0
+
+    positives = test[test["rating"] >= 4.0]
+    if eligible_users is not None:
+        positives = positives[positives["user_id"].isin(eligible_users)]
+    truth = {
+        int(user_id): set(group["movie_id"].astype(int))
+        for user_id, group in positives.groupby("user_id")
+    }
+    exclusions = {
+        int(user_id): set(group["movie_id"].astype(int))
+        for user_id, group in train.groupby("user_id")
+    }
+    recommendations = {
+        user_id: model.recommend(
+            user_id, k=k, exclude_items=exclusions.get(user_id, set())
+        )
+        for user_id in truth
+    }
+    ranking = compute_precision_recall_ndcg_at_k(recommendations, truth, k=k)
+    catalog = set(train["movie_id"].astype(int)) | set(test["movie_id"].astype(int))
+    coverage = compute_catalog_coverage(recommendations, catalog, k=k)
+
+    distances: List[float] = []
+    for items in recommendations.values():
+        genre_sets = [movie_genres.get(int(item), set()) for item in items[:k]] if movie_genres else []
+        for left in range(len(genre_sets)):
+            for right in range(left + 1, len(genre_sets)):
+                union = genre_sets[left] | genre_sets[right]
+                distance = 1.0 - len(genre_sets[left] & genre_sets[right]) / len(union) if union else 0.0
+                distances.append(distance)
+    diversity = float(np.mean(distances)) if distances else 0.0
+
+    popularity_data = train if popularity_train is None else popularity_train
+    n_users = popularity_data["user_id"].nunique()
+    item_counts = popularity_data.groupby("movie_id")["user_id"].nunique()
+    novelty_scores = [
+        -np.log2(item_counts.get(item, 0) / n_users)
+        for items in recommendations.values()
+        for item in items[:k]
+        if n_users and item_counts.get(item, 0) > 0
+    ]
+    novelty = float(np.mean(novelty_scores)) if novelty_scores else 0.0
+
+    return {
+        "RMSE": rmse,
+        "MAE": mae,
+        f"P@{k}": ranking[f"precision@{k}"],
+        f"R@{k}": ranking[f"recall@{k}"],
+        f"NDCG@{k}": ranking[f"ndcg@{k}"],
+        "coverage": coverage,
+        "diversity": diversity,
+        "novelty": novelty,
+    }
 
 
 class BaselineModel:
