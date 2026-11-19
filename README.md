@@ -10,10 +10,10 @@ Bài tập lớn môn **Khai phá và phân tích dữ liệu**
 
 ## Nội dung thực hiện
 
-- **Khám phá và hiểu dữ liệu (EDA):** Kiểm tra cấu trúc tập dữ liệu MovieLens 1M, đo độ thưa của ma trận tương tác (> 95%), phân tích phân phối điểm và kiểm tra mối liên hệ giữa nhân khẩu học (tuổi, giới tính) với thể loại phim.
+- **Khám phá và hiểu dữ liệu (EDA):** Kiểm tra cấu trúc tập dữ liệu MovieLens 1M, đo độ thưa của ma trận tương tác (> 95%), phân tích phân phối điểm và kiểm tra mối liên hệ giữa nhân khẩu học (tuổi, giới tính, nghề nghiệp) với thể loại phim.
 - **Phân khúc người xem (RQ1):**
   - Tạo vector sở thích thể loại chỉ từ tập train để tránh rò rỉ dữ liệu sang tập test.
-  - Kiểm tra tính khả phân cụm bằng thống kê Hopkins ($H \approx 0.73$).
+  - Kiểm tra tính khả phân cụm bằng thống kê Hopkins ($H \approx 0.93$).
   - Chọn số cụm $k$ bằng phương pháp Elbow và hệ số Silhouette.
   - Phân tích đặc trưng từng cụm và kiểm định Chi-square với các biến nhân khẩu học.
 - **Khai phá luật kết hợp (RQ2):**

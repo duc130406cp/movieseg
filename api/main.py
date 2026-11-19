@@ -1,16 +1,36 @@
 import json
+import logging
 from pathlib import Path
+import time
 from typing import Any, Dict, List, Optional
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from src.preprocessing import get_unique_genres
 
-MODELS_DIR = Path("models/v1")
+logger = logging.getLogger("api")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+
+CONFIG_PATH = Path("api/config.json")
+
+
+def load_config() -> Dict[str, str]:
+    if CONFIG_PATH.exists():
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"model_dir": "models/v1", "artifacts_version": "v1"}
+
+
+config = load_config()
+MODELS_DIR = Path(config.get("model_dir", "models/v1"))
+ARTIFACTS_VERSION = str(config.get("artifacts_version", "v1"))
 
 app = FastAPI(
     title="Cluster-Aware Movie Recommendation API",
@@ -25,6 +45,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def log_request_latency(request: Request, call_next):
+    start_time = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - start_time) * 1000
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    logger.info(
+        f"{request.method} {request.url.path} - status={response.status_code} - latency={elapsed_ms:.2f}ms"
+    )
+    return response
 
 # Global in-memory cache
 artifacts: Dict[str, Any] = {}
@@ -71,6 +103,9 @@ def load_artifacts():
     if (MODELS_DIR / "cluster_mf.joblib").exists():
         artifacts["cluster_mf"] = joblib.load(MODELS_DIR / "cluster_mf.joblib")
 
+    if (MODELS_DIR / "itemcf_model.joblib").exists():
+        artifacts["itemcf_model"] = joblib.load(MODELS_DIR / "itemcf_model.joblib")
+
 
 load_artifacts()
 
@@ -82,10 +117,15 @@ class ColdStartRequest(BaseModel):
 
 @app.get("/health")
 def health_check():
-    loaded = [k for k in ["baseline_model", "global_mf", "cluster_mf", "cluster_model"] if k in artifacts]
+    loaded = [
+        k
+        for k in ["baseline_model", "global_mf", "cluster_mf", "cluster_model", "itemcf_model"]
+        if k in artifacts
+    ]
     return {
         "status": "healthy",
-        "artifacts_version": "v1",
+        "artifacts_version": ARTIFACTS_VERSION,
+        "model_dir": str(MODELS_DIR),
         "models_loaded": loaded,
     }
 
@@ -156,12 +196,14 @@ def get_user_cluster(user_id: int):
 def get_recommendations(
     user_id: int,
     k: int = Query(default=10, ge=1, le=100),
-    model: str = Query(default="cluster", pattern="^(cluster|mf|baseline)$"),
+    model: str = Query(default="cluster", pattern="^(cluster|mf|baseline|itemcf)$"),
 ):
     if model == "cluster":
         rec_model = artifacts.get("cluster_mf")
     elif model == "mf":
         rec_model = artifacts.get("global_mf")
+    elif model == "itemcf":
+        rec_model = artifacts.get("itemcf_model")
     else:
         rec_model = artifacts.get("baseline_model")
 

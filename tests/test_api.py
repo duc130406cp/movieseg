@@ -1,8 +1,114 @@
-from fastapi.testclient import TestClient
+import numpy as np
+import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
+
+import api.main
 from api.main import app
 
 client = TestClient(app)
+
+
+class DummyModel:
+    def __init__(self, items):
+        self.all_items = list(items)
+
+    def predict_one(self, user_id, movie_id):
+        return 4.2
+
+    def recommend(self, user_id, k=10, exclude_items=None):
+        excluded = set(exclude_items or set())
+        return [item for item in self.all_items if item not in excluded][:k]
+
+
+class DummyClusterModel:
+    def predict(self, X):
+        return np.zeros(len(X), dtype=int)
+
+
+class DummyClusterMF:
+    def __init__(self, items):
+        self.dummy = DummyModel(items)
+        self.cluster_mf_models = {0: self.dummy}
+        self.global_mf = self.dummy
+
+    def predict_one(self, user_id, movie_id):
+        return self.dummy.predict_one(user_id, movie_id)
+
+    def recommend(self, user_id, k=10, exclude_items=None):
+        return self.dummy.recommend(user_id, k=k, exclude_items=exclude_items)
+
+
+@pytest.fixture(autouse=True)
+def setup_mock_artifacts():
+    if "metrics" not in api.main.artifacts:
+        api.main.artifacts["metrics"] = {
+            "meta": {"split_seed": 42, "model_seeds": [0, 1, 2], "k": 10, "n_eval_users": 100},
+            "models": {
+                "baseline": {"RMSE": {"mean": 0.91, "std": 0.01}},
+                "global_mf": {"RMSE": {"mean": 0.89, "std": 0.01}},
+                "cluster_aware_mf": {"RMSE": {"mean": 0.88, "std": 0.01}},
+            },
+        }
+    if "movies_df" not in api.main.artifacts:
+        movies_data = [
+            {"movie_id": 1, "title": "Toy Story (1995)", "genres": "Animation|Children's"},
+            {"movie_id": 2, "title": "Jumanji (1995)", "genres": "Adventure"},
+            {"movie_id": 3, "title": "Toy Soldiers (1991)", "genres": "Action"},
+            {"movie_id": 4, "title": "Heat (1995)", "genres": "Action|Crime"},
+            {"movie_id": 5, "title": "Sabrina (1995)", "genres": "Comedy|Romance"},
+        ]
+        df_movies = pd.DataFrame(movies_data)
+        api.main.artifacts["movies_df"] = df_movies
+        api.main.artifacts["movies_dict"] = df_movies.set_index("movie_id").to_dict(orient="index")
+        api.main.artifacts["all_genres"] = [
+            "Action",
+            "Adventure",
+            "Animation",
+            "Children's",
+            "Comedy",
+            "Crime",
+            "Romance",
+        ]
+
+    if "users_dict" not in api.main.artifacts:
+        api.main.artifacts["users_dict"] = {
+            1: {
+                "gender": "F",
+                "age": 1,
+                "age_desc": "Under 18",
+                "occupation": 10,
+                "occupation_desc": "K-12 student",
+            }
+        }
+    if "user_clusters" not in api.main.artifacts:
+        api.main.artifacts["user_clusters"] = {1: 0}
+    if "cluster_profiles" not in api.main.artifacts:
+        api.main.artifacts["cluster_profiles"] = pd.DataFrame(
+            [{"cluster": 0, "user_count": 100, "top_genres": "Animation (40%), Comedy (30%)"}]
+        )
+    if "rules_df" not in api.main.artifacts:
+        api.main.artifacts["rules_df"] = pd.DataFrame(
+            [
+                {
+                    "antecedents": [1],
+                    "consequents": [2],
+                    "support": 0.05,
+                    "confidence": 0.75,
+                    "lift": 2.1,
+                }
+            ]
+        )
+    if "cluster_model" not in api.main.artifacts:
+        api.main.artifacts["cluster_model"] = DummyClusterModel()
+    if "baseline_model" not in api.main.artifacts:
+        api.main.artifacts["baseline_model"] = DummyModel([1, 2, 3, 4, 5])
+    if "global_mf" not in api.main.artifacts:
+        api.main.artifacts["global_mf"] = DummyModel([1, 2, 3, 4, 5])
+    if "cluster_mf" not in api.main.artifacts:
+        api.main.artifacts["cluster_mf"] = DummyClusterMF([1, 2, 3, 4, 5])
+    if "itemcf_model" not in api.main.artifacts:
+        api.main.artifacts["itemcf_model"] = DummyModel([1, 2, 3, 4, 5])
 
 
 def test_health_endpoint():
@@ -24,12 +130,11 @@ def test_metrics_endpoint():
 
 
 def test_user_cluster_endpoint():
-    # User 1 is present in ML-1M sample
     response = client.get("/users/1/cluster")
-    if response.status_code == 200:
-        data = response.json()
-        assert "cluster" in data
-        assert "demographics" in data
+    assert response.status_code == 200
+    data = response.json()
+    assert "cluster" in data
+    assert "demographics" in data
 
 
 def test_recommendations_endpoint():
@@ -64,3 +169,9 @@ def test_rules_endpoint():
     data = response.json()
     assert "rules" in data
 
+
+def test_latency_header():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert "x-process-time-ms" in response.headers
+    assert float(response.headers["x-process-time-ms"]) >= 0.0
