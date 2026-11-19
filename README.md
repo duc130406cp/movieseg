@@ -45,7 +45,7 @@ movieseg/
 │   ├── raw/                        # Thư mục chứa dữ liệu thô MovieLens 1M
 │   └── processed/                  # Dữ liệu trung gian sau xử lý
 ├── models/
-│   └── v1/                         # File mô hình (.joblib), metadata (.parquet) và metrics.json
+│   └── <output-dir>/               # File mô hình (.joblib), metadata (.parquet) và metrics.json
 ├── notebooks/
 │   ├── 01_eda.ipynb                # Khám phá dữ liệu và độ thưa ma trận
 │   ├── 02_clustering.ipynb         # Phân cụm khán giả và phân tích nhân khẩu học (RQ1)
@@ -101,9 +101,9 @@ Nếu không dùng Conda, có thể dùng công cụ quản lý môi trường P
 ### Bước 1: Huấn luyện và sinh Model Artifacts
 Backend cần mô hình máy học đã được huấn luyện để có thể dự đoán. Mở và chạy toàn bộ các cell trong Notebook:
 
-**Thao tác**: Mở các file trong thư mục `notebooks/` (hoặc chạy lệnh `python -m src.train --out models/v1`) bằng VS Code và chọn **Run All** để chạy toàn bộ các cell.
+**Thao tác**: Mở các file trong thư mục `notebooks/` (hoặc chạy `python -m src.train`; dùng `--out <output-dir>` để chọn thư mục artifacts) bằng VS Code và chọn **Run All** để chạy toàn bộ các cell.
 
-*Quá trình này sẽ phân tích dữ liệu, huấn luyện các mô hình Baseline, Matrix Factorization, Cluster MF và xuất các file cần thiết vào thư mục `models/v1/`.*
+*Quá trình này sẽ phân tích dữ liệu, huấn luyện các mô hình Baseline, Matrix Factorization, Cluster MF và xuất artifacts vào thư mục được chọn qua `--out` (mặc định `models/v1`).*
 
 ### Bước 2: Chạy Backend
 Mở một cửa sổ Terminal mới:
@@ -134,6 +134,13 @@ npm.cmd run dev
 ```
 
 Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)**
+
+---
+
+## Quy ước đánh giá
+
+- Split cố định 70/10/20 với seed 42; “thích” là rating `>= 4`.
+- Khi chấm test, loại các phim đã xem trong train và validation; popularity dùng cho novelty chỉ tính từ train.
 
 ---
 

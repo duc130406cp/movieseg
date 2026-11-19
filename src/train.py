@@ -49,8 +49,7 @@ def run_training_pipeline(
 ) -> Dict[str, Any]:
     output_dir = Path(output_dir)
     processed_dir = Path(processed_dir)
-    Path("models/v1").mkdir(parents=True, exist_ok=True)
-    Path("models/v2").mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     split_paths = {name: processed_dir / f"{name}.parquet" for name in ("train", "val", "test")}
     missing = [str(path) for path in split_paths.values() if not path.exists()]
     if missing:
@@ -61,7 +60,6 @@ def run_training_pipeline(
     train = pd.read_parquet(split_paths["train"])
     val = pd.read_parquet(split_paths["val"])
     users, movies = load_raw_movielens_metadata(Path(data_dir))
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     genre_profiles = build_user_genre_matrix(train, movies, normalize="l1")
     movie_genres = {

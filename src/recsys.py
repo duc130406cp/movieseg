@@ -1,3 +1,8 @@
+"""Evaluation conventions: liked means rating >= 4; test recommendations exclude
+train plus validation items, while novelty popularity is calculated from train only.
+The canonical split is 70/10/20 with seed 42.
+"""
+
 from typing import Dict, Iterable, List, Mapping, Optional, Protocol, Sequence, Set, Tuple
 import numpy as np
 import pandas as pd
@@ -5,6 +10,8 @@ import pandas as pd
 
 class Recommender(Protocol):
     all_items: Sequence[int]
+
+    def predict_one(self, user_id: int, movie_id: int) -> float: ...
 
     def predict(self, df: pd.DataFrame) -> np.ndarray: ...
 
