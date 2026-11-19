@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.clustering import fit_best_clustering, profile_clusters
+from src.itemcf import ItemBasedCF
 from src.mf import ClusterAwareMF, MatrixFactorization
 from src.preprocessing import build_user_genre_matrix, load_raw_movielens_metadata
 from src.recsys import BaselineModel, evaluate
@@ -114,6 +115,7 @@ def run_training_pipeline(
                 "cluster_model": cluster_model,
                 "user_clusters": user_clusters,
                 "cluster_profiles": profile_clusters(genre_profiles, cluster_labels),
+                "itemcf_model": ItemBasedCF().fit(train),
             }
 
     test = pd.read_parquet(split_paths["test"])
@@ -159,6 +161,7 @@ def run_training_pipeline(
         ("baseline_model", "baseline_model.joblib"),
         ("global_mf", "global_mf.joblib"),
         ("cluster_mf", "cluster_mf.joblib"),
+        ("itemcf_model", "itemcf_model.joblib"),
     ):
         joblib.dump(saved_artifacts[key], output_dir / filename)
 
