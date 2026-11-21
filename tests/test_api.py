@@ -109,6 +109,31 @@ def setup_mock_artifacts():
         api.main.artifacts["cluster_mf"] = DummyClusterMF([1, 2, 3, 4, 5])
     if "itemcf_model" not in api.main.artifacts:
         api.main.artifacts["itemcf_model"] = DummyModel([1, 2, 3, 4, 5])
+    if "eda_stats" not in api.main.artifacts:
+        api.main.artifacts["eda_stats"] = {
+            "summary": {"total_ratings_train": 100, "total_users": 10, "total_movies": 20, "sparsity_pct": 50.0},
+            "rating_distribution": [{"stars": 5, "count": 50, "percentage": 50.0}],
+            "long_tail_top": [{"movie_id": 1, "title": "Toy Story", "rating_count": 50}],
+            "top_genres": [{"genre": "Animation", "count": 50}],
+            "demographics": {"gender_pct": {"M": 70.0, "F": 30.0}},
+        }
+    if "pca_sample_df" not in api.main.artifacts:
+        api.main.artifacts["pca_sample_df"] = pd.DataFrame(
+            [{"user_id": 1, "cluster": 0, "pca_x": 0.1, "pca_y": -0.2, "gender": "F", "age_desc": "Under 18", "occupation_desc": "Student"}]
+        )
+    if "cluster_rules_df" not in api.main.artifacts:
+        api.main.artifacts["cluster_rules_df"] = pd.DataFrame(
+            [
+                {
+                    "cluster_id": 0,
+                    "antecedents": [1],
+                    "consequents": [2],
+                    "support": 0.08,
+                    "confidence": 0.8,
+                    "lift": 2.5,
+                }
+            ]
+        )
 
 
 def test_health_endpoint():
@@ -175,3 +200,29 @@ def test_latency_header():
     assert response.status_code == 200
     assert "x-process-time-ms" in response.headers
     assert float(response.headers["x-process-time-ms"]) >= 0.0
+
+
+def test_stats_eda_endpoint():
+    response = client.get("/stats/eda")
+    assert response.status_code == 200
+    data = response.json()
+    assert "summary" in data
+    assert "rating_distribution" in data
+    assert "top_genres" in data
+
+
+def test_clusters_endpoint():
+    response = client.get("/clusters")
+    assert response.status_code == 200
+    data = response.json()
+    assert "total_clusters" in data
+    assert "clusters" in data
+    assert "pca_sample_points" in data
+
+
+def test_rules_by_cluster_endpoint():
+    response = client.get("/rules?cluster_id=0&limit=5")
+    assert response.status_code == 200
+    data = response.json()
+    assert "rules" in data
+    assert data["cluster_id"] == 0

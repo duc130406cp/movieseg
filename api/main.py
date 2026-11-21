@@ -91,6 +91,18 @@ def load_artifacts():
     else:
         artifacts["rules_df"] = pd.DataFrame()
 
+    if (MODELS_DIR / "cluster_rules.parquet").exists():
+        artifacts["cluster_rules_df"] = pd.read_parquet(MODELS_DIR / "cluster_rules.parquet")
+    else:
+        artifacts["cluster_rules_df"] = pd.DataFrame()
+
+    if (MODELS_DIR / "cluster_pca_sample.parquet").exists():
+        artifacts["pca_sample_df"] = pd.read_parquet(MODELS_DIR / "cluster_pca_sample.parquet")
+
+    if (MODELS_DIR / "eda_stats.json").exists():
+        with open(MODELS_DIR / "eda_stats.json", "r", encoding="utf-8") as f:
+            artifacts["eda_stats"] = json.load(f)
+
     if (MODELS_DIR / "cluster_model.joblib").exists():
         artifacts["cluster_model"] = joblib.load(MODELS_DIR / "cluster_model.joblib")
 
@@ -162,6 +174,14 @@ def get_movies(
     }
 
 
+@app.get("/stats/eda")
+def get_eda_stats():
+    stats = artifacts.get("eda_stats")
+    if not stats:
+        raise HTTPException(status_code=503, detail="EDA statistics not loaded")
+    return stats
+
+
 @app.get("/models/metrics")
 def get_metrics():
     if "metrics" not in artifacts:
@@ -189,6 +209,51 @@ def get_user_cluster(user_id: int):
         "cluster": c_id,
         "cluster_description": profile_str,
         "demographics": user_meta,
+    }
+
+
+@app.get("/clusters")
+def get_clusters_summary():
+    profiles_df: Optional[pd.DataFrame] = artifacts.get("cluster_profiles")
+    if profiles_df is None or profiles_df.empty:
+        raise HTTPException(status_code=503, detail="Cluster profiles not loaded")
+
+    pca_df: Optional[pd.DataFrame] = artifacts.get("pca_sample_df")
+    points = []
+    if pca_df is not None and not pca_df.empty:
+        for r in pca_df.to_dict(orient="records"):
+            points.append(
+                {
+                    "user_id": int(r.get("user_id", 0)),
+                    "cluster": int(r.get("cluster", r.get("cluster_id", 0))),
+                    "pca_x": float(r.get("pca_x", 0.0)),
+                    "pca_y": float(r.get("pca_y", 0.0)),
+                    "gender": str(r.get("gender", "")),
+                    "age_desc": str(r.get("age_desc", "")),
+                    "occupation_desc": str(r.get("occupation_desc", "")),
+                }
+            )
+
+    clusters = []
+    records = profiles_df.to_dict(orient="records")
+    total_users = sum(int(r.get("user_count", 0)) for r in records)
+    for r in records:
+        c_id = int(r.get("cluster", r.get("cluster_id", 0)))
+        cnt = int(r.get("user_count", 0))
+        pct = round((cnt / total_users * 100), 2) if total_users else 0.0
+        clusters.append(
+            {
+                "cluster_id": c_id,
+                "user_count": cnt,
+                "percentage": pct,
+                "top_genres": str(r.get("top_genres", "")),
+            }
+        )
+
+    return {
+        "total_clusters": len(clusters),
+        "clusters": clusters,
+        "pca_sample_points": points,
     }
 
 
@@ -295,15 +360,25 @@ def cold_start_recommend(request: ColdStartRequest):
 
 @app.get("/rules")
 def get_rules(
-    movie_id: Optional[int] = Query(default=None),
+    cluster_id: Optional[int] = Query(default=None, description="Optional cluster ID filter"),
+    movie_id: Optional[int] = Query(default=None, description="Filter rules containing this movie ID"),
     min_lift: float = Query(default=1.0, ge=0.0),
+    min_support: float = Query(default=0.01, ge=0.0),
     limit: int = Query(default=20, ge=1, le=100),
 ):
-    rules_df: pd.DataFrame = artifacts.get("rules_df", pd.DataFrame())
-    if rules_df.empty:
-        return {"total": 0, "rules": []}
+    if cluster_id is not None:
+        source_df: pd.DataFrame = artifacts.get("cluster_rules_df", pd.DataFrame())
+        if not source_df.empty and "cluster_id" in source_df.columns:
+            source_df = source_df[source_df["cluster_id"] == cluster_id]
+    else:
+        source_df = artifacts.get("rules_df", pd.DataFrame())
 
-    filtered = rules_df[rules_df["lift"] >= min_lift]
+    if source_df.empty:
+        return {"total": 0, "cluster_id": cluster_id, "rules": []}
+
+    filtered = source_df[
+        (source_df["lift"] >= min_lift) & (source_df["support"] >= min_support)
+    ]
 
     if movie_id is not None:
         filtered = filtered[
@@ -320,16 +395,17 @@ def get_rules(
         ant_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in ant_ids]
         con_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in con_ids]
 
-        results.append(
-            {
-                "antecedent_ids": ant_ids,
-                "antecedent_titles": ant_titles,
-                "consequent_ids": con_ids,
-                "consequent_titles": con_titles,
-                "support": round(float(row["support"]), 4),
-                "confidence": round(float(row["confidence"]), 4),
-                "lift": round(float(row["lift"]), 4),
-            }
-        )
+        item = {
+            "antecedent_ids": ant_ids,
+            "antecedent_titles": ant_titles,
+            "consequent_ids": con_ids,
+            "consequent_titles": con_titles,
+            "support": round(float(row["support"]), 4),
+            "confidence": round(float(row["confidence"]), 4),
+            "lift": round(float(row["lift"]), 4),
+        }
+        if "cluster_id" in row and pd.notna(row["cluster_id"]):
+            item["cluster_id"] = int(row["cluster_id"])
+        results.append(item)
 
-    return {"total": len(results), "rules": results}
+    return {"total": len(results), "cluster_id": cluster_id, "rules": results}
