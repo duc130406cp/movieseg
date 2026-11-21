@@ -105,6 +105,48 @@ Backend cần mô hình máy học đã được huấn luyện để có thể 
 
 *Quá trình này sẽ phân tích dữ liệu, huấn luyện các mô hình Baseline, Matrix Factorization, Cluster MF và xuất các file cần thiết vào thư mục `models/v1/`.*
 
+### TV4 — Mốc 1: Item-CF và khởi tạo NCF
+
+Dùng split chung `data/processed/{train,val,test}.parquet`. Chỉ chạy
+`python -m src.split` nếu chưa có split; giữ nguyên dữ liệu đã chia khi làm thí nghiệm.
+
+Đánh giá riêng Item-CF bằng hàm `evaluate()` chung, thêm `itemcf` vào
+`models/v1/metrics.json` và giữ kết quả các mô hình hiện có:
+
+```bash
+python -m src.train --itemcf-only --out models/v1
+```
+
+Pipeline đầy đủ `python -m src.train --out models/v1` cũng bao gồm Item-CF.
+Item-CF fit trên train một lần, đánh giá trên test một lần với `k=10`, loại phim
+đã xem trong train và validation. Vì mô hình tất định, cùng kết quả được dùng
+cho 3 seed, độ lệch chuẩn bằng 0. Lưu mô hình tại `models/v1/itemcf_model.joblib`
+và thời gian fit/đánh giá tại `models/v1/itemcf_timing.json`.
+
+`src/ncf.py` cung cấp Dataset/DataLoader đọc split chung, ánh xạ ID liên tục chỉ
+từ train (index 0 dành cho ID chưa biết), embedding 32/64 chiều và MLP 2–3 tầng
+với ReLU, Dropout 0.2. Kiểm tra một batch với MSE, Adam và weight decay:
+
+```bash
+python -m src.ncf --smoke-test
+python -m pytest tests/test_itemcf.py tests/test_train.py tests/test_ncf.py -q
+```
+
+NCF mặc định dùng `--device auto`: ưu tiên GPU CUDA, chuyển sang CPU khi CUDA
+không khả dụng. Có thể chọn `--device cpu` hoặc `--device cuda:0`;
+chọn CUDA tường minh sẽ báo lỗi nếu không khả dụng. Để dùng NVIDIA GPU, cần
+driver hoạt động và bản PyTorch hỗ trợ CUDA. Kiểm tra môi trường bằng:
+
+```bash
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Mốc 1 chỉ khởi tạo và kiểm tra kiến trúc NCF. Huấn luyện đầy đủ, early stopping
+trên validation, giao diện gợi ý và checkpoint thuộc mốc 2. MostPop và các cải
+tiến B1/B2 thuộc TV1; bảng so sánh và kết luận theo mức hoạt động sẽ chốt khi có
+đủ các kết quả đó. Kết quả Item-CF được đọc từ `metrics.json`, không chép số vào
+bảng README.
+
 ### Bước 2: Chạy Backend
 Mở một cửa sổ Terminal mới:
 
@@ -148,6 +190,7 @@ Bảng kết quả đánh giá trên tập test độc lập:
 | **Precision@10 (xếp hạng)** | 0.0050 | 0.0035 | 0.0055 | Mô hình theo cụm có độ chính xác top-10 nhỉnh hơn |
 | **NDCG@10 (chất lượng thứ hạng)** | 0.0177 | 0.0153 | 0.0195 | Thứ hạng phim phù hợp trong top-10 được cải thiện |
 | **Catalog Coverage@10 (độ phủ)** | 0.26% | 0.59% | **2.03%** | Mô hình theo cụm gợi ý được nhiều phim khác nhau hơn |
+
 
 ### Tóm tắt câu trả lời cho đề tài
 1. **Gợi ý theo cụm có tốt hơn gợi ý toàn cục không?**  

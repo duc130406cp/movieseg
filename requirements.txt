@@ -4,9 +4,13 @@ pandas>=2.0.0
 pyarrow>=12.0.0
 scipy>=1.10.0
 
+
 # Machine learning & association rules
 scikit-learn>=1.3.0
 mlxtend>=0.22.0
+
+# Neural collaborative filtering (CUDA when available, otherwise CPU)
+torch>=2.2.0
 
 # Visualization & export
 matplotlib>=3.7.0
