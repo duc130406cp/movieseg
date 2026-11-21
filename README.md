@@ -191,6 +191,7 @@ Bảng kết quả đánh giá trên tập test độc lập:
 | **NDCG@10 (chất lượng thứ hạng)** | 0.0177 | 0.0153 | 0.0195 | Thứ hạng phim phù hợp trong top-10 được cải thiện |
 | **Catalog Coverage@10 (độ phủ)** | 0.26% | 0.59% | **2.03%** | Mô hình theo cụm gợi ý được nhiều phim khác nhau hơn |
 
+
 ### Tóm tắt câu trả lời cho đề tài
 1. **Gợi ý theo cụm có tốt hơn gợi ý toàn cục không?**  
    Về sai số điểm số (RMSE, MAE), gợi ý theo cụm không thắng mô hình toàn cục. Tuy nhiên, về chất lượng danh sách Top-10 gợi ý, **gợi ý theo cụm giúp tăng độ phủ danh mục và độ đa dạng**, hạn chế việc hệ thống chỉ lặp đi lặp lại các phim bom tấn phổ biến.
