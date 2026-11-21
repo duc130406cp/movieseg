@@ -1,7 +1,8 @@
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from time import perf_counter
+from typing import Any, Dict, List, Set, Tuple
 
 import joblib
 import numpy as np
@@ -19,13 +20,15 @@ MODEL_SEEDS = (0, 1, 2)
 
 
 def _aggregate_metrics(runs: List[Dict[str, float]]) -> Dict[str, Dict[str, float]]:
-    return {
-        metric: {
-            "mean": float(np.mean([result[metric] for result in runs])),
-            "std": float(np.std([result[metric] for result in runs], ddof=1)),
+    aggregated = {}
+    for metric in runs[0]:
+        values = np.array([result[metric] for result in runs], dtype=float)
+        identical = bool(np.all(values == values[0]))
+        aggregated[metric] = {
+            "mean": float(values[0] if identical else np.mean(values)),
+            "std": 0.0 if identical else float(np.std(values, ddof=1)),
         }
-        for metric in runs[0]
-    }
+    return aggregated
 
 
 def _build_metrics(
@@ -40,6 +43,71 @@ def _build_metrics(
         },
         "models": {name: _aggregate_metrics(runs) for name, runs in metric_runs.items()},
     }
+
+
+def fit_and_evaluate_itemcf(
+    train: pd.DataFrame,
+    exclusions: pd.DataFrame,
+    test: pd.DataFrame,
+    movie_genres: Dict[int, Set[str]],
+) -> Tuple[ItemBasedCF, Dict[str, float], Dict[str, Any]]:
+    start = perf_counter()
+    model = ItemBasedCF().fit(train)
+    fit_seconds = perf_counter() - start
+    print(f"Item-CF fitted in {fit_seconds:.2f}s; evaluating on test...", flush=True)
+    start = perf_counter()
+    metrics = evaluate(
+        model, exclusions, test, k=10, popularity_train=train, movie_genres=movie_genres
+    )
+    evaluation_seconds = perf_counter() - start
+    timing = {
+        "fit_seconds": fit_seconds,
+        "evaluation_seconds": evaluation_seconds,
+        "total_seconds": fit_seconds + evaluation_seconds,
+        "n_train_ratings": len(train),
+        "n_test_ratings": len(test),
+        "n_eval_users": int(test.loc[test["rating"] >= 4, "user_id"].nunique()),
+        "fit_count": 1,
+        "evaluation_count": 1,
+        "deterministic": True,
+        "model_seeds": list(MODEL_SEEDS),
+    }
+    print(f"Item-CF: fit={fit_seconds:.2f}s, evaluate={evaluation_seconds:.2f}s", flush=True)
+    return model, metrics, timing
+
+
+def run_itemcf_pipeline(
+    data_dir: Path, output_dir: Path, processed_dir: Path = Path("data/processed")
+) -> Dict[str, Any]:
+    """Add Item-CF results without retraining or replacing other models."""
+    output_dir = Path(output_dir)
+    processed_dir = Path(processed_dir)
+    train, val, test = (
+        pd.read_parquet(processed_dir / f"{name}.parquet") for name in ("train", "val", "test")
+    )
+    n_eval_users = int(test.loc[test["rating"] >= 4, "user_id"].nunique())
+    metrics_path = output_dir / "metrics.json"
+    metrics = _build_metrics({}, n_eval_users)
+    if metrics_path.exists():
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+        expected_meta = _build_metrics({}, n_eval_users)["meta"]
+        if any(metrics["meta"].get(key) != value for key, value in expected_meta.items()):
+            raise ValueError("Existing metrics use a different evaluation protocol; use a new --out directory.")
+    _, movies = load_raw_movielens_metadata(Path(data_dir))
+    movie_genres = {
+        int(row.movie_id): set(row.genres.split("|")) - {""}
+        for row in movies[["movie_id", "genres"]].itertuples(index=False)
+    }
+    model, result, timing = fit_and_evaluate_itemcf(
+        train, pd.concat([train, val], ignore_index=True), test, movie_genres
+    )
+    metrics["models"]["itemcf"] = _aggregate_metrics([result] * len(MODEL_SEEDS))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, output_dir / "itemcf_model.joblib")
+    metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    (output_dir / "itemcf_timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
+    print(f"Item-CF artifacts written to {output_dir}")
+    return metrics
 
 
 def run_training_pipeline(
@@ -73,6 +141,7 @@ def run_training_pipeline(
         "baseline": [],
         "global_mf": [],
         "cluster_aware_mf": [],
+        "itemcf": [],
     }
     saved_artifacts: Dict[str, Any] = {}
     models_by_seed: Dict[int, Dict[str, Any]] = {}
@@ -115,12 +184,16 @@ def run_training_pipeline(
                 "cluster_model": cluster_model,
                 "user_clusters": user_clusters,
                 "cluster_profiles": profile_clusters(genre_profiles, cluster_labels),
-                "itemcf_model": ItemBasedCF().fit(train),
             }
 
     test = pd.read_parquet(split_paths["test"])
     eval_exclusions = pd.concat([train, val], ignore_index=True)
     eval_users = int(test.loc[test["rating"] >= 4, "user_id"].nunique())
+    itemcf_model, itemcf_metrics, itemcf_timing = fit_and_evaluate_itemcf(
+        train, eval_exclusions, test, movie_genres
+    )
+    saved_artifacts["itemcf_model"] = itemcf_model
+    metric_runs["itemcf"] = [itemcf_metrics] * len(MODEL_SEEDS)
     for seed in MODEL_SEEDS:
         for name, model in models_by_seed[seed].items():
             metric_runs[name].append(
@@ -167,6 +240,8 @@ def run_training_pipeline(
 
     with open(output_dir / "metrics.json", "w", encoding="utf-8") as file:
         json.dump(metrics, file, indent=2)
+    with open(output_dir / "itemcf_timing.json", "w", encoding="utf-8") as file:
+        json.dump(itemcf_timing, file, indent=2)
     print(f"Metrics written to {output_dir / 'metrics.json'}")
     return metrics
 
@@ -177,14 +252,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--out", type=Path, default=Path("models/v1"))
     parser.add_argument("--k-clusters", type=int, default=5)
+    parser.add_argument("--itemcf-only", action="store_true", help="Fit/evaluate Item-CF and preserve other model results.")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    run_training_pipeline(
-        data_dir=args.data_dir,
-        processed_dir=args.processed_dir,
-        output_dir=args.out,
-        k_clusters=args.k_clusters,
-    )
+    if args.itemcf_only:
+        run_itemcf_pipeline(args.data_dir, args.out, args.processed_dir)
+    else:
+        run_training_pipeline(
+            data_dir=args.data_dir,
+            processed_dir=args.processed_dir,
+            output_dir=args.out,
+            k_clusters=args.k_clusters,
+        )

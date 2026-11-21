@@ -5,7 +5,7 @@ import pandas as pd
 
 from src.recsys import evaluate
 from src.split import split_ratings
-from src.train import _build_metrics
+from src.train import _aggregate_metrics, _build_metrics
 
 
 class ToyRecommender:
@@ -101,3 +101,12 @@ def test_metrics_json_schema(tmp_path):
     for model_metrics in loaded["models"].values():
         assert set(model_metrics) == set(names)
         assert all(set(value) == {"mean", "std"} for value in model_metrics.values())
+
+
+def test_aggregation_preserves_seed_variation_and_exact_zero_for_deterministic_model():
+    metrics = _aggregate_metrics([
+        {"deterministic": 0.734042413365518, "stochastic": value}
+        for value in (1.0, 2.0, 3.0)
+    ])
+    assert metrics["deterministic"] == {"mean": 0.734042413365518, "std": 0.0}
+    assert metrics["stochastic"] == {"mean": 2.0, "std": 1.0}
