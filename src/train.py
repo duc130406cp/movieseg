@@ -10,9 +10,9 @@ import pandas as pd
 
 from src.clustering import fit_best_clustering, profile_clusters
 from src.itemcf import ItemBasedCF
-from src.mf import ClusterAwareMF, MatrixFactorization
+from src.mf import ClusterAwareMF, ClusterBiasMF, MatrixFactorization
 from src.preprocessing import build_user_genre_matrix, load_raw_movielens_metadata
-from src.recsys import BaselineModel, MostPopModel, evaluate
+from src.recsys import BaselineModel, ClusterPopularityModel, MostPopModel, evaluate
 from src.rules import create_user_baskets, encode_transactions, extract_rules
 from src.significance import write_significance
 
@@ -37,6 +37,48 @@ def load_mf_config(path: Optional[Path]) -> Dict[str, Any]:
         "reg": float(final["reg"]),
         "source": f"{Path(path).as_posix()} (global_mf.final)",
     }
+
+
+CLUSTER_ES_MAX_EPOCHS = 60
+CLUSTER_ES_PATIENCE = 3
+
+
+def load_cluster_configs(path: Optional[Path]) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Tuned cluster-model configs from tuning.json, or None per model when absent / no --mf-config.
+
+    cluster_aware_mf: shared (n_factors, reg, lr); cluster models early-stop on VAL per cluster.
+    cluster_bias_mf:  base params + lambda_c, fixed epochs_used (median over seeds), no early stopping.
+    cluster_popularity: w.
+    """
+    configs: Dict[str, Optional[Dict[str, Any]]] = {
+        "cluster_aware_mf": None, "cluster_bias_mf": None, "cluster_popularity": None,
+    }
+    if path is None:
+        return configs
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    source = Path(path).as_posix()
+    if "final" in data.get("cluster_aware_mf", {}):
+        final = data["cluster_aware_mf"]["final"]
+        configs["cluster_aware_mf"] = {
+            "n_factors": int(final["n_factors"]), "reg": float(final["reg"]), "lr": float(final["lr"]),
+            "early_stopping": {"on": "val (per cluster)", "max_epochs": CLUSTER_ES_MAX_EPOCHS,
+                               "patience": CLUSTER_ES_PATIENCE},
+            "fallback": "tuned global_mf of the same seed",
+            "source": f"{source} (cluster_aware_mf.final)",
+        }
+    if "final" in data.get("cluster_bias_mf", {}):
+        final = data["cluster_bias_mf"]["final"]
+        configs["cluster_bias_mf"] = {
+            "n_factors": int(final["n_factors"]), "reg": float(final["reg"]), "lr": float(final["lr"]),
+            "lambda_c": float(final["lambda_c"]), "n_epochs": int(final["epochs_used"]),
+            "source": f"{source} (cluster_bias_mf.final)",
+        }
+    if "final" in data.get("cluster_popularity", {}):
+        configs["cluster_popularity"] = {
+            "w": float(data["cluster_popularity"]["final"]["w"]),
+            "source": f"{source} (cluster_popularity.final)",
+        }
+    return configs
 
 
 def _tag(per_user: pd.DataFrame, model: str, seed: int) -> pd.DataFrame:
@@ -153,7 +195,9 @@ def run_training_pipeline(
     output_dir = Path(output_dir)
     processed_dir = Path(processed_dir)
     mf_params = load_mf_config(mf_config)
+    cluster_configs = load_cluster_configs(mf_config)
     print(f"Global MF params: {mf_params}", flush=True)
+    print(f"Cluster model configs: {cluster_configs}", flush=True)
     Path("models/v1").mkdir(parents=True, exist_ok=True)
     Path("models/v2").mkdir(parents=True, exist_ok=True)
     split_paths = {name: processed_dir / f"{name}.parquet" for name in ("train", "val", "test")}
@@ -180,6 +224,9 @@ def run_training_pipeline(
         "itemcf": [],
         "most_popular": [],
     }
+    for name in ("cluster_bias_mf", "cluster_popularity"):
+        if cluster_configs[name] is not None:
+            metric_runs[name] = []
     saved_artifacts: Dict[str, Any] = {}
     models_by_seed: Dict[int, Dict[str, Any]] = {}
     per_user_frames: List[pd.DataFrame] = []
@@ -202,21 +249,53 @@ def run_training_pipeline(
             random_state=seed,
         )
         user_clusters = pd.Series(cluster_labels, index=genre_profiles.index, name="cluster")
-        cluster_mf = ClusterAwareMF.train_cluster_models(
-            train,
-            user_clusters=user_clusters,
-            n_factors=DEFAULT_MF_PARAMS["n_factors"],
-            n_epochs=DEFAULT_MF_PARAMS["n_epochs"],
-            lr=DEFAULT_MF_PARAMS["lr"],
-            reg=DEFAULT_MF_PARAMS["reg"],
-            random_state=seed,
-        )
+        cmf_cfg = cluster_configs["cluster_aware_mf"]
+        if cmf_cfg is None:
+            cluster_mf = ClusterAwareMF.train_cluster_models(
+                train,
+                user_clusters=user_clusters,
+                n_factors=DEFAULT_MF_PARAMS["n_factors"],
+                n_epochs=DEFAULT_MF_PARAMS["n_epochs"],
+                lr=DEFAULT_MF_PARAMS["lr"],
+                reg=DEFAULT_MF_PARAMS["reg"],
+                random_state=seed,
+            )
+        else:
+            # Tuned shared params; each cluster model early-stops on VAL (never test); fallback = tuned global MF.
+            cluster_mf = ClusterAwareMF.train_cluster_models(
+                train,
+                user_clusters=user_clusters,
+                n_factors=cmf_cfg["n_factors"],
+                n_epochs=CLUSTER_ES_MAX_EPOCHS,
+                lr=cmf_cfg["lr"],
+                reg=cmf_cfg["reg"],
+                random_state=seed,
+                global_mf=global_mf,
+                val_df=val,
+                patience=CLUSTER_ES_PATIENCE,
+                max_epochs=CLUSTER_ES_MAX_EPOCHS,
+            )
+            print(f"  cluster_aware_mf epochs per cluster (seed {seed}): {cluster_mf.cluster_epochs_used}", flush=True)
 
         models_by_seed[seed] = {
             "baseline": baseline,
             "global_mf": global_mf,
             "cluster_aware_mf": cluster_mf,
         }
+        b1_cfg = cluster_configs["cluster_bias_mf"]
+        if b1_cfg is not None:
+            models_by_seed[seed]["cluster_bias_mf"] = ClusterBiasMF(
+                user_clusters=user_clusters,
+                reg_cluster=b1_cfg["lambda_c"],
+                n_factors=b1_cfg["n_factors"],
+                n_epochs=b1_cfg["n_epochs"],
+                lr=b1_cfg["lr"],
+                reg=b1_cfg["reg"],
+                random_state=seed,
+            ).fit(train)
+        b2_cfg = cluster_configs["cluster_popularity"]
+        if b2_cfg is not None:
+            models_by_seed[seed]["cluster_popularity"] = ClusterPopularityModel(w=b2_cfg["w"]).fit(train, user_clusters)
 
         if seed == MODEL_SEEDS[0]:
             saved_artifacts = {
@@ -227,6 +306,10 @@ def run_training_pipeline(
                 "user_clusters": user_clusters,
                 "cluster_profiles": profile_clusters(genre_profiles, cluster_labels),
             }
+            for name, artifact in (("cluster_bias_mf", "cluster_bias_mf_model"),
+                                   ("cluster_popularity", "cluster_popularity_model")):
+                if name in models_by_seed[seed]:
+                    saved_artifacts[artifact] = models_by_seed[seed][name]
 
     test = pd.read_parquet(split_paths["test"])
     eval_exclusions = pd.concat([train, val], ignore_index=True)
@@ -281,7 +364,11 @@ def run_training_pipeline(
         json.dumps(
             {
                 "global_mf": mf_params,
-                "cluster_aware_mf": {**DEFAULT_MF_PARAMS, "source": "default (fixed)"},
+                "cluster_aware_mf": cluster_configs["cluster_aware_mf"]
+                or {**DEFAULT_MF_PARAMS, "source": "default (fixed)"},
+                "cluster_bias_mf": cluster_configs["cluster_bias_mf"],
+                "cluster_popularity": cluster_configs["cluster_popularity"],
+                "clustering": f"KMeans k={k_clusters} on l1 genre profiles from train, random_state = seed",
                 "model_seeds": list(MODEL_SEEDS),
             },
             indent=2,
@@ -316,8 +403,11 @@ def run_training_pipeline(
         ("cluster_mf", "cluster_mf.joblib"),
         ("itemcf_model", "itemcf_model.joblib"),
         ("most_popular_model", "most_popular_model.joblib"),
+        ("cluster_bias_mf_model", "cluster_bias_mf.joblib"),
+        ("cluster_popularity_model", "cluster_popularity.joblib"),
     ):
-        joblib.dump(saved_artifacts[key], output_dir / filename)
+        if key in saved_artifacts:
+            joblib.dump(saved_artifacts[key], output_dir / filename)
 
     with open(output_dir / "metrics.json", "w", encoding="utf-8") as file:
         json.dump(metrics, file, indent=2)
@@ -336,8 +426,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--itemcf-only", action="store_true", help="Fit/evaluate Item-CF and preserve other model results.")
     parser.add_argument(
         "--mf-config", type=Path, default=None,
-        help="tuning.json (e.g. models/v2/tuning.json): Global MF uses global_mf.final params for a fixed "
-             "epochs_used epochs. Omit to keep the previous fixed params.",
+        help="tuning.json (e.g. models/v2/tuning.json): Global MF uses global_mf.final (fixed epochs_used); "
+             "if present, cluster_aware_mf.final (per-cluster early stopping on val), cluster_bias_mf.final "
+             "(fixed epochs_used) and cluster_popularity.final are used and the last two are added to the "
+             "evaluation. Omit to keep the previous fixed params and model set.",
     )
     return parser.parse_args()
 

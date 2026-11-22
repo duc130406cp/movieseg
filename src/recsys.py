@@ -343,3 +343,67 @@ class MostPopModel:
                 if len(recs) == k:
                     break
         return recs
+
+
+class ClusterPopularityModel(MostPopModel):
+    """B2: popularity blended between the user's cluster and the whole training set.
+
+    score(u, i) = w * likes_c(i) / n_users(c) + (1 - w) * likes(i) / n_users
+    where likes = number of distinct users who rated i >= ``like_threshold`` in train,
+    c = c(u) is the user's cluster (fitted on train), n_users(c) the number of training users in
+    that cluster and n_users the number of training users. Ties -> movie_id ascending.
+    w = 0 gives exactly the MostPop ranking; users without a cluster get the MostPop ranking.
+    predict_one() is inherited from MostPopModel (item mean rating; RMSE for reference only).
+    """
+
+    def __init__(self, w: float = 0.75, like_threshold: float = 4.0):
+        super().__init__(like_threshold=like_threshold)
+        self.w = float(w)
+        self.user_clusters: Dict[int, int] = {}
+        self.cluster_sizes: Dict[int, int] = {}
+        self.cluster_ranked_items: Dict[int, List[int]] = {}
+
+    def fit(self, train_df: pd.DataFrame, user_clusters: Optional[Mapping[int, int]] = None) -> "ClusterPopularityModel":
+        super().fit(train_df)
+        clusters = {} if user_clusters is None else {int(u): int(c) for u, c in user_clusters.items()}
+        train_users = pd.Index(train_df["user_id"].unique()).astype(int)
+        self.user_clusters = {u: clusters[u] for u in train_users if u in clusters}
+        n_users = len(train_users)
+
+        items = np.asarray(self.all_items, dtype=np.int64)
+        global_share = np.array([self.popularity[m] for m in self.all_items], dtype=float) / n_users
+        self.cluster_sizes = pd.Series(self.user_clusters).value_counts().sort_index().astype(int).to_dict()
+
+        likes = train_df[train_df["rating"] >= self.like_threshold][["user_id", "movie_id"]].copy()
+        likes["cluster"] = likes["user_id"].astype(int).map(self.user_clusters)
+        likes = likes.dropna(subset=["cluster"])
+        cluster_likes = likes.groupby(["cluster", "movie_id"])["user_id"].nunique()
+
+        self.cluster_ranked_items = {}
+        for cluster, size in self.cluster_sizes.items():
+            counts = (
+                cluster_likes.xs(cluster, level="cluster").reindex(items, fill_value=0).to_numpy(dtype=float)
+                if cluster in cluster_likes.index.get_level_values("cluster")
+                else np.zeros(len(items))
+            )
+            score = self.w * (counts / size) + (1.0 - self.w) * global_share
+            order = np.lexsort((items, -score))  # primary: score desc, secondary: movie_id asc
+            self.cluster_ranked_items[int(cluster)] = [int(m) for m in items[order]]
+        return self
+
+    def recommend(
+        self,
+        user_id: int,
+        k: int = 10,
+        exclude_items: Optional[Set[int]] = None,
+    ) -> List[int]:
+        exclude = exclude_items or set()
+        cluster = self.user_clusters.get(int(user_id))
+        ranked = self.cluster_ranked_items.get(cluster, self.ranked_items)
+        recs: List[int] = []
+        for movie_id in ranked:
+            if movie_id not in exclude:
+                recs.append(movie_id)
+                if len(recs) == k:
+                    break
+        return recs
