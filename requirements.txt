@@ -3,6 +3,7 @@ numpy>=1.24.0
 pandas>=2.0.0
 pyarrow>=12.0.0
 scipy>=1.10.0
+numba>=0.61
 
 
 # Machine learning & association rules
