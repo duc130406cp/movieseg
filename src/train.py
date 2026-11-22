@@ -2,7 +2,7 @@ import argparse
 import json
 from pathlib import Path
 from time import perf_counter
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import joblib
 import numpy as np
@@ -12,11 +12,38 @@ from src.clustering import fit_best_clustering, profile_clusters
 from src.itemcf import ItemBasedCF
 from src.mf import ClusterAwareMF, MatrixFactorization
 from src.preprocessing import build_user_genre_matrix, load_raw_movielens_metadata
-from src.recsys import BaselineModel, evaluate
+from src.recsys import BaselineModel, MostPopModel, evaluate
 from src.rules import create_user_baskets, encode_transactions, extract_rules
+from src.significance import write_significance
 
 
 MODEL_SEEDS = (0, 1, 2)
+# Previous fixed MF hyper-parameters (used when --mf-config is not given, and for Cluster-Aware MF).
+DEFAULT_MF_PARAMS: Dict[str, Any] = {"n_factors": 20, "n_epochs": 12, "lr": 0.005, "reg": 0.02}
+
+
+def load_mf_config(path: Optional[Path]) -> Dict[str, Any]:
+    """Global MF hyper-parameters: tuned ones from tuning.json (global_mf.final) or the old defaults.
+
+    The tuned config is trained for a fixed ``epochs_used`` epochs (no early stopping on test).
+    """
+    if path is None:
+        return {**DEFAULT_MF_PARAMS, "source": "default (fixed)"}
+    final = json.loads(Path(path).read_text(encoding="utf-8"))["global_mf"]["final"]
+    return {
+        "n_factors": int(final["n_factors"]),
+        "n_epochs": int(final["epochs_used"]),
+        "lr": float(final["lr"]),
+        "reg": float(final["reg"]),
+        "source": f"{Path(path).as_posix()} (global_mf.final)",
+    }
+
+
+def _tag(per_user: pd.DataFrame, model: str, seed: int) -> pd.DataFrame:
+    tagged = per_user.copy()
+    tagged.insert(0, "seed", int(seed))
+    tagged.insert(0, "model", model)
+    return tagged
 
 
 def _aggregate_metrics(runs: List[Dict[str, float]]) -> Dict[str, Dict[str, float]]:
@@ -50,15 +77,19 @@ def fit_and_evaluate_itemcf(
     exclusions: pd.DataFrame,
     test: pd.DataFrame,
     movie_genres: Dict[int, Set[str]],
-) -> Tuple[ItemBasedCF, Dict[str, float], Dict[str, Any]]:
+    return_per_user: bool = False,
+):
+    """Returns (model, metrics, timing), plus a per-user DataFrame when return_per_user=True."""
     start = perf_counter()
     model = ItemBasedCF().fit(train)
     fit_seconds = perf_counter() - start
     print(f"Item-CF fitted in {fit_seconds:.2f}s; evaluating on test...", flush=True)
     start = perf_counter()
-    metrics = evaluate(
-        model, exclusions, test, k=10, popularity_train=train, movie_genres=movie_genres
+    result = evaluate(
+        model, exclusions, test, k=10, popularity_train=train, movie_genres=movie_genres,
+        return_per_user=return_per_user,
     )
+    metrics, per_user = result if return_per_user else (result, None)
     evaluation_seconds = perf_counter() - start
     timing = {
         "fit_seconds": fit_seconds,
@@ -73,6 +104,8 @@ def fit_and_evaluate_itemcf(
         "model_seeds": list(MODEL_SEEDS),
     }
     print(f"Item-CF: fit={fit_seconds:.2f}s, evaluate={evaluation_seconds:.2f}s", flush=True)
+    if return_per_user:
+        return model, metrics, timing, per_user
     return model, metrics, timing
 
 
@@ -115,9 +148,12 @@ def run_training_pipeline(
     output_dir: Path,
     processed_dir: Path = Path("data/processed"),
     k_clusters: int = 5,
+    mf_config: Optional[Path] = None,
 ) -> Dict[str, Any]:
     output_dir = Path(output_dir)
     processed_dir = Path(processed_dir)
+    mf_params = load_mf_config(mf_config)
+    print(f"Global MF params: {mf_params}", flush=True)
     Path("models/v1").mkdir(parents=True, exist_ok=True)
     Path("models/v2").mkdir(parents=True, exist_ok=True)
     split_paths = {name: processed_dir / f"{name}.parquet" for name in ("train", "val", "test")}
@@ -142,15 +178,21 @@ def run_training_pipeline(
         "global_mf": [],
         "cluster_aware_mf": [],
         "itemcf": [],
+        "most_popular": [],
     }
     saved_artifacts: Dict[str, Any] = {}
     models_by_seed: Dict[int, Dict[str, Any]] = {}
+    per_user_frames: List[pd.DataFrame] = []
 
     for seed in MODEL_SEEDS:
         print(f"Training model seed {seed}...")
         baseline = BaselineModel().fit(train)
         global_mf = MatrixFactorization(
-            n_factors=20, n_epochs=12, lr=0.005, reg=0.02, random_state=seed
+            n_factors=mf_params["n_factors"],
+            n_epochs=mf_params["n_epochs"],
+            lr=mf_params["lr"],
+            reg=mf_params["reg"],
+            random_state=seed,
         ).fit(train)
 
         cluster_model, cluster_labels = fit_best_clustering(
@@ -163,10 +205,10 @@ def run_training_pipeline(
         cluster_mf = ClusterAwareMF.train_cluster_models(
             train,
             user_clusters=user_clusters,
-            n_factors=20,
-            n_epochs=12,
-            lr=0.005,
-            reg=0.02,
+            n_factors=DEFAULT_MF_PARAMS["n_factors"],
+            n_epochs=DEFAULT_MF_PARAMS["n_epochs"],
+            lr=DEFAULT_MF_PARAMS["lr"],
+            reg=DEFAULT_MF_PARAMS["reg"],
             random_state=seed,
         )
 
@@ -189,25 +231,63 @@ def run_training_pipeline(
     test = pd.read_parquet(split_paths["test"])
     eval_exclusions = pd.concat([train, val], ignore_index=True)
     eval_users = int(test.loc[test["rating"] >= 4, "user_id"].nunique())
-    itemcf_model, itemcf_metrics, itemcf_timing = fit_and_evaluate_itemcf(
-        train, eval_exclusions, test, movie_genres
+    itemcf_model, itemcf_metrics, itemcf_timing, itemcf_per_user = fit_and_evaluate_itemcf(
+        train, eval_exclusions, test, movie_genres, return_per_user=True
     )
     saved_artifacts["itemcf_model"] = itemcf_model
     metric_runs["itemcf"] = [itemcf_metrics] * len(MODEL_SEEDS)
+
+    # MostPop is deterministic: fit once on train, evaluate once, reuse for every seed (std = 0).
+    most_popular = MostPopModel().fit(train)
+    saved_artifacts["most_popular_model"] = most_popular
+    mostpop_metrics, mostpop_per_user = evaluate(
+        most_popular, eval_exclusions, test, k=10, popularity_train=train,
+        movie_genres=movie_genres, return_per_user=True,
+    )
+    metric_runs["most_popular"] = [mostpop_metrics] * len(MODEL_SEEDS)
+    for seed in MODEL_SEEDS:
+        per_user_frames.append(_tag(itemcf_per_user, "itemcf", seed))
+        per_user_frames.append(_tag(mostpop_per_user, "most_popular", seed))
+
     for seed in MODEL_SEEDS:
         for name, model in models_by_seed[seed].items():
-            metric_runs[name].append(
-                evaluate(
-                    model,
-                    eval_exclusions,
-                    test,
-                    k=10,
-                    popularity_train=train,
-                    movie_genres=movie_genres,
-                )
+            result, per_user = evaluate(
+                model,
+                eval_exclusions,
+                test,
+                k=10,
+                popularity_train=train,
+                movie_genres=movie_genres,
+                return_per_user=True,
             )
+            metric_runs[name].append(result)
+            per_user_frames.append(_tag(per_user, name, seed))
 
     metrics = _build_metrics(metric_runs, eval_users)
+
+    per_user_all = pd.concat(per_user_frames, ignore_index=True)
+    per_user_all.to_parquet(output_dir / "per_user_metrics.parquet", index=False)
+    write_significance(
+        per_user_all,
+        output_dir / "significance.json",
+        extra_meta={
+            "split": "test",
+            "exclusion": "train + val",
+            "popularity": "train",
+            "deterministic_models_repeated_per_seed": ["itemcf", "most_popular"],
+        },
+    )
+    (output_dir / "run_config.json").write_text(
+        json.dumps(
+            {
+                "global_mf": mf_params,
+                "cluster_aware_mf": {**DEFAULT_MF_PARAMS, "source": "default (fixed)"},
+                "model_seeds": list(MODEL_SEEDS),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
 
     user_clusters_df = saved_artifacts["user_clusters"].rename("cluster").reset_index()
     user_clusters_df.columns = ["user_id", "cluster"]
@@ -235,6 +315,7 @@ def run_training_pipeline(
         ("global_mf", "global_mf.joblib"),
         ("cluster_mf", "cluster_mf.joblib"),
         ("itemcf_model", "itemcf_model.joblib"),
+        ("most_popular_model", "most_popular_model.joblib"),
     ):
         joblib.dump(saved_artifacts[key], output_dir / filename)
 
@@ -253,6 +334,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--out", type=Path, default=Path("models/v1"))
     parser.add_argument("--k-clusters", type=int, default=5)
     parser.add_argument("--itemcf-only", action="store_true", help="Fit/evaluate Item-CF and preserve other model results.")
+    parser.add_argument(
+        "--mf-config", type=Path, default=None,
+        help="tuning.json (e.g. models/v2/tuning.json): Global MF uses global_mf.final params for a fixed "
+             "epochs_used epochs. Omit to keep the previous fixed params.",
+    )
     return parser.parse_args()
 
 
@@ -266,4 +352,5 @@ if __name__ == "__main__":
             processed_dir=args.processed_dir,
             output_dir=args.out,
             k_clusters=args.k_clusters,
+            mf_config=args.mf_config,
         )
