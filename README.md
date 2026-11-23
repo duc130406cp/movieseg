@@ -12,10 +12,11 @@ Bài tập lớn môn **Khai phá và phân tích dữ liệu**
 
 - **Khám phá và hiểu dữ liệu (EDA):** Kiểm tra cấu trúc tập dữ liệu MovieLens 1M, đo độ thưa của ma trận tương tác (> 95%), phân tích phân phối điểm và kiểm tra mối liên hệ giữa nhân khẩu học (tuổi, giới tính, nghề nghiệp) với thể loại phim.
 - **Phân khúc người xem (RQ1):**
-  - Tạo vector sở thích thể loại chỉ từ tập train để tránh rò rỉ dữ liệu sang tập test.
-  - Kiểm tra tính khả phân cụm bằng thống kê Hopkins ($H \approx 0.93$).
-  - Chọn số cụm $k$ bằng phương pháp Elbow và hệ số Silhouette.
-  - Phân tích đặc trưng từng cụm và kiểm định Chi-square với các biến nhân khẩu học.
+  - Tạo vector sở thích thể loại chỉ từ tập train (split chung) để tránh rò rỉ dữ liệu.
+  - Kiểm tra tính khả phân cụm bằng thống kê Hopkins lấy mẫu trên simplex, so với dữ liệu đối chứng xáo cột.
+  - Chọn số cụm $k$ bằng Elbow, Silhouette, Davies-Bouldin, kích thước cụm và độ ổn định (ARI theo seed và theo mẫu con).
+  - So sánh K-means, GMM và phân cấp; kiểm tra độ nhạy theo ngưỡng tạo vector.
+  - Phân tích đặc trưng từng cụm; kiểm định Chi-square (kèm kiểm định hoán vị) và Cramér's V với giới tính, tuổi, nghề nghiệp.
 - **Khai phá luật kết hợp (RQ2):**
   - Chuyển đổi lịch sử đánh giá tích cực ($\ge 4.0$) thành các giỏ giao dịch.
   - Dùng thuật toán FP-Growth khai phá luật toàn cục và luật riêng trong từng cụm.
@@ -26,7 +27,8 @@ Bài tập lớn môn **Khai phá và phân tích dữ liệu**
   - Thử nghiệm mô hình gợi ý theo cụm (`ClusterAwareMF`).
   - Đánh giá bằng các độ đo: RMSE, MAE (cho dự đoán điểm) và Precision@10, NDCG@10, Catalog Coverage (cho xếp hạng Top-10).
 - **Thử nghiệm nâng cao và người dùng mới (Cold-Start):**
-  - Phân cụm người dùng trên không gian vector ẩn $p_u$ từ Matrix Factorization.
+  - Phân cụm người dùng trên không gian vector ẩn $p_u$ từ Matrix Factorization đã tinh chỉnh, so sánh gợi ý theo cụm ẩn và cụm thể loại (kèm kiểm định Wilcoxon).
+  - Tương đồng phim trong không gian $q_i$ (PCA, t-SNE, kiểm tra các phần của cùng series).
   - Mô phỏng kịch bản người dùng mới: suy luận cụm từ vài phim yêu thích ban đầu để đưa ra gợi ý.
 - **Triển khai mô phỏng (Local Demo):**
   - Xây dựng API phục vụ mô hình bằng FastAPI (`api/main.py`).
@@ -45,24 +47,32 @@ movieseg/
 │   ├── raw/                        # Thư mục chứa dữ liệu thô MovieLens 1M
 │   └── processed/                  # Dữ liệu trung gian sau xử lý
 ├── models/
-│   └── v1/                         # File mô hình (.joblib), metadata (.parquet) và metrics.json
+│   ├── v1/                         # File mô hình (.joblib), metadata (.parquet), metrics.json, rq1_clustering.json
+│   └── v2/                         # MF đã tinh chỉnh (global_mf/) và tuning.json do src.tune_mf sinh ra
 ├── notebooks/
 │   ├── 01_eda.ipynb                # Khám phá dữ liệu và độ thưa ma trận
 │   ├── 02_clustering.ipynb         # Phân cụm khán giả và phân tích nhân khẩu học (RQ1)
 │   ├── 03_association_rules.ipynb  # Khai phá luật kết hợp toàn cục và theo cụm (RQ2)
 │   ├── 04_recommender_models.ipynb # Mô hình Baseline, Matrix Factorization, Cluster MF (RQ3)
-│   └── 05_evaluation_and_insights.ipynb # Không gian ẩn, cold-start và tổng kết kết quả
+│   ├── 05_evaluation_and_insights.ipynb # Cold-start và tổng kết kết quả
+│   └── 06_latent_space.ipynb       # Phân cụm trên không gian ẩn p_u, tương đồng phim q_i
 ├── references/                     # Bản đề xuất đề tài nội bộ (được gitignore)
 │   ├── cluster_aware_movie_recommendation_proposal.md
 │   └── project_proposal_movielens.pdf
 ├── src/                            # Mã nguồn chính của bài tập lớn
 │   ├── __init__.py
 │   ├── download_data.py            # Tải và giải nén MovieLens 1M
-│   ├── preprocessing.py            # Tiền xử lý, chia train/test, tạo ma trận thể loại
-│   ├── clustering.py               # Thuật toán phân cụm, Hopkins, Silhouette, Chi-square
+│   ├── split.py                    # Chia train/val/test chung 70/10/20 (seed 42)
+│   ├── preprocessing.py            # Đọc dữ liệu, tạo ma trận thể loại
+│   ├── clustering.py               # Phân cụm, Hopkins, độ ổn định (ARI), Chi-square, Cramér's V
 │   ├── rules.py                    # Khai phá luật kết hợp FP-Growth
-│   ├── recsys.py                   # Mô hình Baseline và các hàm tính độ đo
+│   ├── recsys.py                   # Mô hình Baseline, hàm evaluate() chung và các độ đo
 │   ├── mf.py                       # Matrix Factorization và ClusterAwareMF
+│   ├── itemcf.py                   # Item-based CF
+│   ├── ncf.py                      # Khung Neural CF (PyTorch)
+│   ├── tune_mf.py                  # Tinh chỉnh MF trên validation
+│   ├── latent_clusters.py          # Cụm ẩn p_u so với cụm thể loại (Cluster-Aware MF, B2, Wilcoxon)
+│   ├── generate_v1_extras.py       # Số liệu EDA, tọa độ PCA và luật theo cụm cho API
 │   └── train.py                    # Script huấn luyện offline và lưu artifacts
 ├── tests/                          # Kiểm thử tự động với pytest
 │   ├── test_api.py
@@ -147,6 +157,35 @@ tiến B1/B2 thuộc TV1; bảng so sánh và kết luận theo mức hoạt đ�
 đủ các kết quả đó. Kết quả Item-CF được đọc từ `metrics.json`, không chép số vào
 bảng README.
 
+### TV3 — Phân cụm nâng cao (RQ1) và không gian ẩn
+
+`notebooks/02_clustering.ipynb` đọc split chung (`train.parquet`) và dùng đúng nhãn cụm của
+pipeline (`models/v1/user_clusters.parquet`), nên chạy sau `python -m src.train --out models/v1`.
+Notebook gồm: Hopkins lấy mẫu trên simplex kèm dữ liệu đối chứng xáo cột, lập luận chọn k
+(Silhouette, Davies-Bouldin, kích thước cụm, độ ổn định ARI), so sánh K-means / GMM / phân cấp,
+Cramér's V cho giới tính, tuổi, nghề nghiệp. Số liệu RQ1 được ghi ra `models/v1/rq1_clustering.json`;
+README và báo cáo đọc từ file này, không chép tay.
+
+Phân cụm trên không gian ẩn dùng MF đã tinh chỉnh của TV1:
+
+```bash
+python -m src.tune_mf             # TV1: models/v2/global_mf, models/v2/tuning.json
+python -m src.latent_clusters     # models/v1/latent_cluster_metrics.json, latent_user_clusters.parquet
+```
+
+`src.latent_clusters` so sánh công bằng cụm thể loại và cụm ẩn ($p_u$): mỗi seed một MF toàn cục
+(tham số `global_mf.final` trong `tuning.json`), cùng cấu hình cho mọi biến thể, mỗi mô hình theo cụm
+dừng sớm trên validation, có MostPop làm mốc; B2 được chấm thêm khi đã có `ClusterPopularityModel` và
+`w` đã tinh chỉnh. Kiểm định Wilcoxon ghép cặp theo người dùng cùng phương pháp với `src/significance.py`
+(dùng trực tiếp module đó khi đã có trong main); chỉ số theo người dùng lưu ở
+`models/v1/latent_per_user_metrics.parquet`. Không có `tuning.json` thì dùng tham số mặc định của
+`src/train.py`. Kết quả, tương đồng phim trong không gian $q_i$ (PCA, t-SNE, series) nằm trong
+`notebooks/06_latent_space.ipynb`.
+
+Khuyến nghị từ RQ1 cho pipeline: K-means ở k = 5 cần `n_init = 50` để không phụ thuộc seed
+(`fit_best_clustering(..., n_init=50)`); nên chạy thêm `python -m src.train --k-clusters 3` làm kiểm tra
+độ nhạy cho RQ3 vì k = 3 là lựa chọn bền vững nhất theo các chỉ số dữ liệu.
+
 ### Bước 2: Chạy Backend
 Mở một cửa sổ Terminal mới:
 
@@ -181,20 +220,22 @@ Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)*
 
 ## Kết quả thí nghiệm và nhận xét
 
-Bảng kết quả đánh giá trên tập test độc lập:
+Bảng số liệu cũ (tính theo cách chia và quy trình đánh giá trước Mốc 0) đã được gỡ bỏ. Theo quy ước nhóm,
+mọi số liệu được đọc từ file do script sinh ra, không chép tay vào README:
 
-| Độ đo | Baseline | Global MF | Cluster-Aware MF | Nhận xét |
-| :--- | :---: | :---: | :---: | :--- |
-| **RMSE (dự đoán điểm)** | 1.0152 | 1.0217 | 1.0436 | Sai số dự đoán điểm của các mô hình ở mức tương đương |
-| **MAE (dự đoán điểm)** | 0.8238 | 0.8280 | 0.8523 | Không có sự chênh lệch lớn giữa mô hình cụm và toàn cục |
-| **Precision@10 (xếp hạng)** | 0.0050 | 0.0035 | 0.0055 | Mô hình theo cụm có độ chính xác top-10 nhỉnh hơn |
-| **NDCG@10 (chất lượng thứ hạng)** | 0.0177 | 0.0153 | 0.0195 | Thứ hạng phim phù hợp trong top-10 được cải thiện |
-| **Catalog Coverage@10 (độ phủ)** | 0.26% | 0.59% | **2.03%** | Mô hình theo cụm gợi ý được nhiều phim khác nhau hơn |
+| Nội dung | File | Sinh bởi |
+| :--- | :--- | :--- |
+| Độ đo các mô hình gợi ý (trung bình ± độ lệch chuẩn qua 3 seed) | `models/v1/metrics.json` | `python -m src.train` |
+| Số liệu RQ1 (Hopkins, chọn k, độ ổn định, Cramér's V) | `models/v1/rq1_clustering.json` | `notebooks/02_clustering.ipynb` |
+| Cụm ẩn so với cụm thể loại, kiểm định Wilcoxon | `models/v1/latent_cluster_metrics.json` | `python -m src.latent_clusters` |
+| Tinh chỉnh MF trên validation | `models/v2/tuning.json` | `python -m src.tune_mf` |
 
+Bảng tổng hợp cuối (có MostPop, B1, B2 và kiểm định Wilcoxon) sẽ được chốt ở Mốc 3.
 
-### Tóm tắt câu trả lời cho đề tài
-1. **Gợi ý theo cụm có tốt hơn gợi ý toàn cục không?**  
-   Về sai số điểm số (RMSE, MAE), gợi ý theo cụm không thắng mô hình toàn cục. Tuy nhiên, về chất lượng danh sách Top-10 gợi ý, **gợi ý theo cụm giúp tăng độ phủ danh mục và độ đa dạng**, hạn chế việc hệ thống chỉ lặp đi lặp lại các phim bom tấn phổ biến.
-2. **Nhóm khán giả nào được lợi nhất?**  
-   - Người xem có gu phim riêng (như phim tài liệu, phim nghệ thuật, phim kinh dị) khi gợi ý trong cụm sẽ nhận được các phim đúng sở thích ngách hơn.
-   - Người dùng mới (Cold-Start) khi chọn 2-3 phim ban đầu có thể được gán vào cụm tương ứng để nhận danh sách gợi ý phù hợp ngay từ đầu.
+### Tóm tắt câu trả lời RQ1 (phân cụm)
+- Khán giả **có cấu trúc nhóm theo sở thích thể loại nhưng yếu**: Hopkins tính đúng cách chỉ cao hơn dữ liệu đối chứng một chút, Silhouette dưới 0.25 ở mọi k, các thuật toán phân cụm cho kết quả khá khác nhau. Kết luận "tạo cụm rõ rệt" (Hopkins ≈ 0.93) trước đây là do lấy mẫu sai cách và đã bị bỏ.
+- Phần bền vững là vài vùng gu lớn (thiên Action/Sci-Fi/Thriller, thiên Comedy/Romance, thiên Drama, nhóm xem đa dạng). Cụm ngách Horror ở k = 5 rất nhỏ và không bền.
+- Liên hệ giữa cụm và giới tính, tuổi, nghề nghiệp có ý nghĩa thống kê nhưng yếu (Cramér's V mức nhỏ); giới tính rõ nhất.
+- Chi tiết: `notebooks/02_clustering.ipynb` (RQ1) và `notebooks/06_latent_space.ipynb` (không gian ẩn).
+
+Câu trả lời RQ2, RQ3 và "nhóm nào được lợi nhất" được cập nhật theo kết quả mới của TV5 và TV1.
