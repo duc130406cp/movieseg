@@ -42,9 +42,7 @@ def compute_precision_recall_ndcg_at_k(
         precision = num_hits / k
         recall = num_hits / len(truth)
 
-        # DCG@K
         dcg = sum([hit / np.log2(idx + 2) for idx, hit in enumerate(hits)])
-        # IDCG@K
         ideal_hits = [1] * min(k, len(truth))
         idcg = sum([1.0 / np.log2(idx + 2) for idx in range(len(ideal_hits))])
         ndcg = (dcg / idcg) if idcg > 0 else 0.0
@@ -157,7 +155,6 @@ class BaselineModel:
         self.global_mean = float(train_df["rating"].mean())
         self.all_items = list(train_df["movie_id"].unique())
 
-        # Regularized item bias: b_i = sum(r_ui - mu) / (N_i + damping)
         train_df = train_df.copy()
         train_df["diff"] = train_df["rating"] - self.global_mean
 
@@ -166,7 +163,6 @@ class BaselineModel:
         item_cnt = item_group.count()
         self.item_bias = ((item_sum) / (item_cnt + self.damping)).to_dict()
 
-        # Regularized user bias: b_u = sum(r_ui - mu - b_i) / (N_u + damping)
         train_df["item_b"] = train_df["movie_id"].map(self.item_bias).fillna(0.0)
         train_df["diff_user"] = train_df["diff"] - train_df["item_b"]
         user_group = train_df.groupby("user_id")["diff_user"]

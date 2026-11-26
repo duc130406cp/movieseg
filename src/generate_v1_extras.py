@@ -1,20 +1,23 @@
 import json
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.decomposition import PCA
 
+from src.clustering import calculate_hopkins_statistic, compute_demographic_association
 from src.preprocessing import build_user_genre_matrix
-from src.rules import mine_rules_by_cluster
+from src.rules import export_rules_artifacts
 
 MODELS_DIR = Path("models/v1")
 PROCESSED_DIR = Path("data/processed")
 
 
-def generate_eda_stats():
+def generate_eda_stats() -> None:
     train_df = pd.read_parquet(PROCESSED_DIR / "train.parquet")
     movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
     users_df = pd.read_parquet(MODELS_DIR / "users_meta.parquet")
+    uc_df = pd.read_parquet(MODELS_DIR / "user_clusters.parquet")
 
     n_ratings = len(train_df)
     n_users = int(users_df["user_id"].nunique())
@@ -43,12 +46,11 @@ def generate_eda_stats():
     ]
 
     movie_genres_dict = movies_df.set_index("movie_id")["genres"].to_dict()
-    genre_counter = {}
+    genre_counter: dict[str, int] = {}
     for mid, count in movie_counts.items():
-        genres_str = str(movie_genres_dict.get(mid, ""))
-        for g in genres_str.split("|"):
+        for g in str(movie_genres_dict.get(mid, "")).split("|"):
             if g:
-                genre_counter[g] = genre_counter.get(g, 0) + count
+                genre_counter[g] = genre_counter.get(g, 0) + int(count)
 
     top_genres = sorted(
         [{"genre": g, "count": int(c)} for g, c in genre_counter.items()],
@@ -63,6 +65,33 @@ def generate_eda_stats():
         "F": round(float(gender_counts.get("F", 0) / total_u * 100), 1),
     }
 
+    genre_matrix = build_user_genre_matrix(train_df, movies_df, normalize="l1")
+    hopkins = round(
+        calculate_hopkins_statistic(genre_matrix.values, random_state=42, sample_space="simplex"),
+        4,
+    )
+
+    merged_demo = uc_df.merge(
+        users_df[["user_id", "gender", "age_desc", "occupation_desc"]],
+        on="user_id",
+        how="inner",
+    )
+    chi_square_summary = []
+    for label, col in (
+        ("Giới tính (Gender)", "gender"),
+        ("Độ tuổi (Age)", "age_desc"),
+        ("Nghề nghiệp (Occupation)", "occupation_desc"),
+    ):
+        res = compute_demographic_association(merged_demo["cluster"], merged_demo[col])
+        chi_square_summary.append(
+            {
+                "attribute": label,
+                "chi2": round(res["chi2_stat"], 2),
+                "p_value": f"{res['p_value']:.2e}",
+                "dof": res["dof"],
+            }
+        )
+
     eda_stats = {
         "summary": {
             "total_ratings_train": n_ratings,
@@ -75,21 +104,18 @@ def generate_eda_stats():
         "top_genres": top_genres,
         "demographics": {
             "gender_pct": gender_dist,
-            "hopkins_statistic": 0.73,
-            "chi_square_summary": [
-                {"attribute": "Giới tính (Gender)", "chi2": 401.10, "p_value": "1.61e-85", "dof": 4},
-                {"attribute": "Độ tuổi (Age)", "chi2": 235.82, "p_value": "1.05e-36", "dof": 24},
-                {"attribute": "Nghề nghiệp (Occupation)", "chi2": 406.72, "p_value": "3.07e-45", "dof": 80},
-            ],
+            "hopkins_statistic": hopkins,
+            "chi_square_summary": chi_square_summary,
         },
     }
 
-    with open(MODELS_DIR / "eda_stats.json", "w", encoding="utf-8") as f:
-        json.dump(eda_stats, f, indent=2, ensure_ascii=False)
+    (MODELS_DIR / "eda_stats.json").write_text(
+        json.dumps(eda_stats, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     print("Exported eda_stats.json")
 
 
-def generate_cluster_pca_sample():
+def generate_cluster_pca_sample() -> None:
     train_df = pd.read_parquet(PROCESSED_DIR / "train.parquet")
     movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
     users_df = pd.read_parquet(MODELS_DIR / "users_meta.parquet")
@@ -113,46 +139,26 @@ def generate_cluster_pca_sample():
         how="left",
     )
 
-    # Sample evenly across each cluster
-    samples = []
-    for cid, group in pca_df.groupby("cluster"):
-        sample_g = group.sample(min(len(group), 160), random_state=42)
-        samples.append(sample_g)
+    samples = [
+        group.sample(min(len(group), 160), random_state=42)
+        for _, group in pca_df.groupby("cluster")
+    ]
     sample_df = pd.concat(samples, ignore_index=True)
-
     sample_df.to_parquet(MODELS_DIR / "cluster_pca_sample.parquet", index=False)
-    print(f"Exported cluster_pca_sample.parquet with {len(sample_df)} points")
+    print(f"Exported cluster_pca_sample.parquet ({len(sample_df)} points)")
 
 
-def generate_cluster_rules():
+def generate_cluster_rules() -> None:
     train_df = pd.read_parquet(PROCESSED_DIR / "train.parquet")
+    movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
     uc_df = pd.read_parquet(MODELS_DIR / "user_clusters.parquet")
     user_clusters = pd.Series(uc_df["cluster"].values, index=uc_df["user_id"])
 
-    cluster_rules_map = mine_rules_by_cluster(
-        ratings=train_df,
-        user_clusters=user_clusters,
-        min_rating=4.0,
-        min_support=0.05,
-        min_lift=1.2,
-        max_len=2,
+    summary = export_rules_artifacts(train_df, movies_df, user_clusters, MODELS_DIR)
+    print(
+        f"Exported rules artifacts: global={summary['n_global_rules']}, "
+        f"cluster_unique={summary['n_unique_cluster_rules']}, genre={summary['n_genre_rules']}"
     )
-
-    all_dfs = []
-    for c_id, rules in cluster_rules_map.items():
-        if not rules.empty:
-            r = rules.copy()
-            r["cluster_id"] = int(c_id)
-            r["antecedents"] = r["antecedents"].apply(list)
-            r["consequents"] = r["consequents"].apply(list)
-            all_dfs.append(r)
-
-    if all_dfs:
-        merged = pd.concat(all_dfs, ignore_index=True)
-        merged.to_parquet(MODELS_DIR / "cluster_rules.parquet", index=False)
-        print(f"Exported cluster_rules.parquet with {len(merged)} rules across {len(all_dfs)} clusters")
-    else:
-        print("No cluster rules met threshold.")
 
 
 if __name__ == "__main__":

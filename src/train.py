@@ -13,7 +13,7 @@ from src.itemcf import ItemBasedCF
 from src.mf import ClusterAwareMF, MatrixFactorization
 from src.preprocessing import build_user_genre_matrix, load_raw_movielens_metadata
 from src.recsys import BaselineModel, evaluate
-from src.rules import create_user_baskets, encode_transactions, extract_rules
+from src.rules import export_rules_artifacts
 
 
 MODEL_SEEDS = (0, 1, 2)
@@ -214,16 +214,12 @@ def run_training_pipeline(
     user_clusters_df.to_parquet(output_dir / "user_clusters.parquet", index=False)
     saved_artifacts["cluster_profiles"].to_parquet(output_dir / "cluster_profiles.parquet", index=False)
 
-    baskets = list(create_user_baskets(train, min_rating=4.0).values())
-    if baskets:
-        global_rules = extract_rules(
-            encode_transactions(baskets), min_support=0.03, metric="lift", min_threshold=1.1
-        )
-        if not global_rules.empty:
-            rules_export = global_rules.copy()
-            rules_export["antecedents"] = rules_export["antecedents"].apply(list)
-            rules_export["consequents"] = rules_export["consequents"].apply(list)
-            rules_export.to_parquet(output_dir / "global_rules.parquet", index=False)
+    export_rules_artifacts(
+        train_ratings=train,
+        movies=movies,
+        user_clusters=saved_artifacts["user_clusters"],
+        output_dir=output_dir,
+    )
 
     movies[["movie_id", "title", "genres"]].to_parquet(output_dir / "movies_meta.parquet", index=False)
     users[["user_id", "gender", "age", "age_desc", "occupation", "occupation_desc"]].to_parquet(

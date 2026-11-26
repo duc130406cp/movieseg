@@ -58,7 +58,6 @@ async def log_request_latency(request: Request, call_next):
     )
     return response
 
-# Global in-memory cache
 artifacts: Dict[str, Any] = {}
 
 
@@ -309,7 +308,6 @@ def cold_start_recommend(request: ColdStartRequest):
     if not cluster_model or not cluster_mf or not all_genres:
         raise HTTPException(status_code=503, detail="Required artifacts not loaded")
 
-    # Build genre representation for favorite movies
     genre_counts = {g: 0 for g in all_genres}
     valid_favs = set()
     for mid in request.favorite_movie_ids:
@@ -336,7 +334,6 @@ def cold_start_recommend(request: ColdStartRequest):
         if not match.empty:
             profile_str = str(match.iloc[0]["top_genres"])
 
-    # Recommend top items from cluster MF
     c_model = cluster_mf.cluster_mf_models.get(predicted_cluster, cluster_mf.global_mf)
     rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=request.k, exclude_items=valid_favs)]
 

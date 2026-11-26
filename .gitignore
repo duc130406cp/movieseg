@@ -16,7 +16,6 @@ lib64/
 parts/
 sdist/
 var/
-tests/
 
 wheels/
 *.egg-info/
@@ -30,14 +29,9 @@ ENV/
 
 # Data and Cache (do not track large datasets)
 data/*
-!data/.gitkeep
-!data/raw/.gitkeep
-!data/processed/.gitkeep
 
 # Model artifacts
 models/*
-!models/.gitkeep
-!models/**/.gitkeep
 
 # Results and logs
 results/*

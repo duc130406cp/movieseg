@@ -98,8 +98,8 @@ class MatrixFactorization:
         self.mu: float = 0.0
         self.user_bias: np.ndarray = np.array([])
         self.item_bias: np.ndarray = np.array([])
-        self.P: np.ndarray = np.array([])  # User factors (n_users x n_factors)
-        self.Q: np.ndarray = np.array([])  # Item factors (n_items x n_factors)
+        self.P: np.ndarray = np.array([])
+        self.Q: np.ndarray = np.array([])
 
         self.user_to_idx: Dict[int, int] = {}
         self.idx_to_user: Dict[int, int] = {}
@@ -160,7 +160,6 @@ class MatrixFactorization:
         self.user_bias = np.zeros(n_users, dtype=np.float32)
         self.item_bias = np.zeros(n_items, dtype=np.float32)
 
-        # Initialize latent vectors with standard normal distribution scaled
         self.P = rng.normal(0, 0.1, (n_users, self.n_factors)).astype(np.float32)
         self.Q = rng.normal(0, 0.1, (n_items, self.n_factors)).astype(np.float32)
 
@@ -243,10 +242,8 @@ class MatrixFactorization:
         u = self.user_to_idx.get(user_id)
 
         if u is None:
-            # Fallback for cold-start user without latent vector
             scores = [(iid, self.mu + self.item_bias[self.item_to_idx[iid]]) for iid in self.all_items if iid not in exclude]
         else:
-            # Vectorized dot product across all items
             p_u = self.P[u]
             dot_scores = np.dot(self.Q, p_u)
             total_scores = self.mu + self.user_bias[u] + self.item_bias + dot_scores
@@ -358,7 +355,6 @@ class ClusterAwareMF:
         reg: float = 0.02,
         random_state: int = 42,
     ) -> "ClusterAwareMF":
-        # 1. Fit Global MF
         global_mf = MatrixFactorization(
             n_factors=n_factors,
             n_epochs=n_epochs,
@@ -370,7 +366,6 @@ class ClusterAwareMF:
         user_to_cluster = user_clusters.to_dict()
         cluster_models = {}
 
-        # 2. Fit Cluster-specific MF for each cluster
         unique_clusters = sorted(user_clusters.unique())
         for c_id in unique_clusters:
             c_users = set(user_clusters[user_clusters == c_id].index)
@@ -399,7 +394,6 @@ class ClusterAwareMF:
             if movie_id in c_model.item_to_idx and user_id in c_model.user_to_idx:
                 return c_model.predict_one(user_id, movie_id)
 
-        # Fallback to global MF
         return self.global_mf.predict_one(user_id, movie_id)
 
     def predict(self, df: pd.DataFrame) -> np.ndarray:

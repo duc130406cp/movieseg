@@ -160,17 +160,14 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<"eda" | "clusters" | "rules" | "recommend" | "metrics">("eda");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
 
-  // Tab 1: EDA state
   const [edaData, setEdaData] = useState<EdaStatsData | null>(null);
   const [loadingEda, setLoadingEda] = useState<boolean>(false);
 
-  // Tab 2: Clusters state
   const [clustersSummary, setClustersSummary] = useState<ClustersSummaryResponse | null>(null);
   const [loadingClusters, setLoadingClusters] = useState<boolean>(false);
   const [selectedClusterHighlight, setSelectedClusterHighlight] = useState<number | null>(null);
   const [hoveredPcaPoint, setHoveredPcaPoint] = useState<PcaPoint | null>(null);
 
-  // Tab 3: Rules state
   const [ruleClusterId, setRuleClusterId] = useState<string>("all");
   const [ruleSearchId, setRuleSearchId] = useState<string>("");
   const [minLift, setMinLift] = useState<number>(1.2);
@@ -178,7 +175,6 @@ export default function Home() {
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [loadingRules, setLoadingRules] = useState<boolean>(false);
 
-  // Tab 4: Recommend state
   const [recommendMode, setRecommendMode] = useState<"coldstart" | "sample">("coldstart");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searchResults, setSearchResults] = useState<MovieItem[]>([]);
@@ -198,10 +194,8 @@ export default function Home() {
   const [sampleRecs, setSampleRecs] = useState<RecommendationItem[]>([]);
   const [loadingSample, setLoadingSample] = useState<boolean>(false);
 
-  // Tab 5: Metrics state
   const [metricsData, setMetricsData] = useState<MetricsSchema | null>(null);
 
-  // Health check
   useEffect(() => {
     fetch(`${API_BASE}/health`)
       .then((res) => res.json())
@@ -209,7 +203,6 @@ export default function Home() {
       .catch(() => setApiOnline(false));
   }, []);
 
-  // Fetch EDA data
   useEffect(() => {
     if (activeTab === "eda" && !edaData) {
       setLoadingEda(true);
@@ -223,7 +216,6 @@ export default function Home() {
     }
   }, [activeTab, edaData]);
 
-  // Fetch Clusters data
   useEffect(() => {
     if (activeTab === "clusters" && !clustersSummary) {
       setLoadingClusters(true);
@@ -237,7 +229,6 @@ export default function Home() {
     }
   }, [activeTab, clustersSummary]);
 
-  // Fetch Metrics data
   useEffect(() => {
     if (activeTab === "metrics" && !metricsData) {
       fetch(`${API_BASE}/models/metrics`)
@@ -249,7 +240,6 @@ export default function Home() {
     }
   }, [activeTab, metricsData]);
 
-  // Fetch Rules function
   const handleFetchRules = async () => {
     setLoadingRules(true);
     try {
@@ -271,7 +261,6 @@ export default function Home() {
     }
   };
 
-  // Initial rules fetch on tab activation
   useEffect(() => {
     if (activeTab === "rules" && rules.length === 0) {
       handleFetchRules();
@@ -279,7 +268,6 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  // Recommend handlers
   const handleSearchMovie = async (query: string) => {
     setSearchQuery(query);
     if (!query.trim()) {
@@ -327,7 +315,6 @@ export default function Home() {
         setColdStartResult(data);
       }
     } catch {
-      // Handled silently
     } finally {
       setLoadingColdStart(false);
     }
@@ -350,13 +337,11 @@ export default function Home() {
         setSampleRecs(rData.recommendations || []);
       }
     } catch {
-      // Handled silently
     } finally {
       setLoadingSample(false);
     }
   };
 
-  // Pre-calculated PCA bounds for SVG
   const pcaBounds = useMemo(() => {
     if (!clustersSummary?.pca_sample_points || clustersSummary.pca_sample_points.length === 0) {
       return { minX: -0.4, maxX: 0.6, minY: -0.4, maxY: 0.4 };

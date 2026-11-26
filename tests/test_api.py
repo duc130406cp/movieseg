@@ -41,7 +41,7 @@ class DummyClusterMF:
 
 @pytest.fixture(autouse=True)
 def setup_mock_artifacts():
-    if "metrics" not in api.main.artifacts:
+    if "metrics" not in api.main.artifacts or "models" not in api.main.artifacts["metrics"]:
         api.main.artifacts["metrics"] = {
             "meta": {"split_seed": 42, "model_seeds": [0, 1, 2], "k": 10, "n_eval_users": 100},
             "models": {
