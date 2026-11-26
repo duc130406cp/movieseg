@@ -30,16 +30,21 @@ movieseg/
 │   ├── 02_clustering.ipynb
 │   ├── 03_association_rules.ipynb
 │   ├── 04_recommender_models.ipynb
-│   └── 05_evaluation_and_insights.ipynb
+│   ├── 05_evaluation_and_insights.ipynb
+│   └── 06_latent_space.ipynb
 ├── src/
 │   ├── download_data.py
 │   ├── split.py
 │   ├── preprocessing.py
 │   ├── clustering.py
+│   ├── latent_clusters.py
+│   ├── check_genre_mapping.py
 │   ├── rules.py
 │   ├── recsys.py
+│   ├── significance.py
 │   ├── mf.py
 │   ├── tune_mf.py
+│   ├── tune_cluster.py
 │   ├── itemcf.py
 │   ├── ncf.py
 │   ├── train.py
