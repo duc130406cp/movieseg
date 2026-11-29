@@ -18,7 +18,6 @@ from src.significance import write_significance
 
 
 MODEL_SEEDS = (0, 1, 2)
-# Previous fixed MF hyper-parameters (used when --mf-config is not given, and for Cluster-Aware MF).
 DEFAULT_MF_PARAMS: Dict[str, Any] = {"n_factors": 20, "n_epochs": 12, "lr": 0.005, "reg": 0.02}
 
 
@@ -259,7 +258,6 @@ def run_training_pipeline(
                 random_state=seed,
             )
         else:
-            # Tuned shared params; each cluster model early-stops on VAL (never test); fallback = tuned global MF.
             cluster_mf = ClusterAwareMF.train_cluster_models(
                 train,
                 user_clusters=user_clusters,
@@ -318,7 +316,6 @@ def run_training_pipeline(
     saved_artifacts["itemcf_model"] = itemcf_model
     metric_runs["itemcf"] = [itemcf_metrics] * len(MODEL_SEEDS)
 
-    # MostPop is deterministic: fit once on train, evaluate once, reuse for every seed (std = 0).
     most_popular = MostPopModel().fit(train)
     saved_artifacts["most_popular_model"] = most_popular
     mostpop_metrics, mostpop_per_user = evaluate(

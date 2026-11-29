@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 
@@ -9,15 +10,15 @@ from src.clustering import calculate_hopkins_statistic, compute_demographic_asso
 from src.preprocessing import build_user_genre_matrix
 from src.rules import export_rules_artifacts
 
-MODELS_DIR = Path("models/v1")
-PROCESSED_DIR = Path("data/processed")
 
-
-def generate_eda_stats() -> None:
-    train_df = pd.read_parquet(PROCESSED_DIR / "train.parquet")
-    movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
-    users_df = pd.read_parquet(MODELS_DIR / "users_meta.parquet")
-    uc_df = pd.read_parquet(MODELS_DIR / "user_clusters.parquet")
+def generate_eda_stats(
+    models_dir: Path = Path("models/v1"),
+    processed_dir: Path = Path("data/processed"),
+) -> None:
+    train_df = pd.read_parquet(processed_dir / "train.parquet")
+    movies_df = pd.read_parquet(models_dir / "movies_meta.parquet")
+    users_df = pd.read_parquet(models_dir / "users_meta.parquet")
+    uc_df = pd.read_parquet(models_dir / "user_clusters.parquet")
 
     n_ratings = len(train_df)
     n_users = int(users_df["user_id"].nunique())
@@ -109,17 +110,19 @@ def generate_eda_stats() -> None:
         },
     }
 
-    (MODELS_DIR / "eda_stats.json").write_text(
+    (models_dir / "eda_stats.json").write_text(
         json.dumps(eda_stats, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    print("Exported eda_stats.json")
 
 
-def generate_cluster_pca_sample() -> None:
-    train_df = pd.read_parquet(PROCESSED_DIR / "train.parquet")
-    movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
-    users_df = pd.read_parquet(MODELS_DIR / "users_meta.parquet")
-    uc_df = pd.read_parquet(MODELS_DIR / "user_clusters.parquet")
+def generate_cluster_pca_sample(
+    models_dir: Path = Path("models/v1"),
+    processed_dir: Path = Path("data/processed"),
+) -> None:
+    train_df = pd.read_parquet(processed_dir / "train.parquet")
+    movies_df = pd.read_parquet(models_dir / "movies_meta.parquet")
+    users_df = pd.read_parquet(models_dir / "users_meta.parquet")
+    uc_df = pd.read_parquet(models_dir / "user_clusters.parquet")
 
     genre_matrix = build_user_genre_matrix(train_df, movies_df, normalize="l1")
     pca = PCA(n_components=2, random_state=42)
@@ -144,24 +147,29 @@ def generate_cluster_pca_sample() -> None:
         for _, group in pca_df.groupby("cluster")
     ]
     sample_df = pd.concat(samples, ignore_index=True)
-    sample_df.to_parquet(MODELS_DIR / "cluster_pca_sample.parquet", index=False)
-    print(f"Exported cluster_pca_sample.parquet ({len(sample_df)} points)")
+    sample_df.to_parquet(models_dir / "cluster_pca_sample.parquet", index=False)
 
 
-def generate_cluster_rules() -> None:
-    train_df = pd.read_parquet(PROCESSED_DIR / "train.parquet")
-    movies_df = pd.read_parquet(MODELS_DIR / "movies_meta.parquet")
-    uc_df = pd.read_parquet(MODELS_DIR / "user_clusters.parquet")
+def generate_cluster_rules(
+    models_dir: Path = Path("models/v1"),
+    processed_dir: Path = Path("data/processed"),
+) -> None:
+    train_df = pd.read_parquet(processed_dir / "train.parquet")
+    movies_df = pd.read_parquet(models_dir / "movies_meta.parquet")
+    uc_df = pd.read_parquet(models_dir / "user_clusters.parquet")
     user_clusters = pd.Series(uc_df["cluster"].values, index=uc_df["user_id"])
+    export_rules_artifacts(train_df, movies_df, user_clusters, models_dir)
 
-    summary = export_rules_artifacts(train_df, movies_df, user_clusters, MODELS_DIR)
-    print(
-        f"Exported rules artifacts: global={summary['n_global_rules']}, "
-        f"cluster_unique={summary['n_unique_cluster_rules']}, genre={summary['n_genre_rules']}"
-    )
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Generate EDA, PCA sample, and rules extras.")
+    parser.add_argument("--out", type=Path, default=Path("models/v1"))
+    parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    generate_eda_stats()
-    generate_cluster_pca_sample()
-    generate_cluster_rules()
+    args = parse_args()
+    generate_eda_stats(args.out, args.processed_dir)
+    generate_cluster_pca_sample(args.out, args.processed_dir)
+    generate_cluster_rules(args.out, args.processed_dir)

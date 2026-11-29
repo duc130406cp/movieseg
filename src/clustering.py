@@ -51,9 +51,6 @@ def make_shuffled_control(
     random_state: int = 42,
     renormalize: bool = True,
 ) -> np.ndarray:
-    # Shuffle each column independently: keeps every genre's distribution but breaks
-    # the joint structure within a user. Re-normalising rows (L1) keeps the control on
-    # the simplex like the real L1-normalised genre profiles, so the comparison is fair.
     rng = np.random.default_rng(random_state)
     control = np.column_stack([rng.permutation(X[:, j]) for j in range(X.shape[1])])
     if renormalize:
@@ -189,8 +186,6 @@ def compute_subsample_stability(
     base_seed: int = 42,
     n_init: int = 10,
 ) -> Dict[str, float]:
-    # Fit on random subsamples and compare labels on the users two subsamples share.
-    # Unlike seed-only stability this also works for deterministic algorithms (Ward).
     n = X.shape[0]
     size = int(round(sample_frac * n))
     runs = []
@@ -273,16 +268,12 @@ def compute_demographic_association(
         labels_series[valid_mask], demographic_series[valid_mask]
     )
     chi2, p, dof, expected = chi2_contingency(contingency_table)
-    # Cramér's V and the permutation test use the uncorrected statistic (Yates' continuity
-    # correction, applied by default to 2x2 tables, is only for the asymptotic p-value).
     chi2_raw = float(chi2_contingency(contingency_table, correction=False)[0])
     n = int(contingency_table.values.sum())
     n_rows, n_cols = contingency_table.shape
     df_star = min(n_rows, n_cols) - 1
     cramers_v = float(np.sqrt(chi2_raw / (n * df_star))) if n > 0 and df_star > 0 else 0.0
 
-    # Bias-corrected Cramér's V (Bergsma 2013): plain V is biased upwards for large tables
-    # with small expected counts (e.g. 21 occupations x 5 clusters).
     cramers_v_corrected = 0.0
     if n > 1:
         phi2_corr = max(0.0, chi2_raw / n - (n_rows - 1) * (n_cols - 1) / (n - 1))
@@ -304,7 +295,6 @@ def compute_demographic_association(
         "share_expected_lt5": float((expected < 5).mean()),
     }
     if n_permutations > 0:
-        # Monte Carlo permutation p-value: valid without the "expected counts >= 5" condition.
         row_codes = pd.factorize(labels_series[valid_mask])[0].astype(np.int64)
         col_codes = pd.factorize(demographic_series[valid_mask])[0].astype(np.int64)
         result["p_value_permutation"] = permutation_chi2_pvalue(
@@ -321,7 +311,6 @@ def permutation_chi2_pvalue(
     n_permutations: int = 2000,
     random_state: int = 42,
 ) -> float:
-    # Shuffling one variable keeps both margins, so the expected table stays fixed.
     rng = np.random.default_rng(random_state)
     n_rows, n_cols = row_codes.max() + 1, col_codes.max() + 1
     n = len(row_codes)
@@ -336,8 +325,6 @@ def permutation_chi2_pvalue(
 
 
 def cramers_v_effect_size(cramers_v: float, df_star: int) -> str:
-    # Cohen (1988) thresholds for Cramér's V scale with df* = min(rows, cols) - 1:
-    # small = 0.1 / sqrt(df*), medium = 0.3 / sqrt(df*), large = 0.5 / sqrt(df*).
     if df_star <= 0:
         return "undefined"
     scale = np.sqrt(df_star)

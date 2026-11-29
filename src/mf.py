@@ -176,7 +176,6 @@ class MatrixFactorization:
             warnings.warn("numba is not installed; falling back to the pure-Python SGD loop.")
         return _sgd_epoch_python
 
-    # ---- hooks overridden by subclasses (e.g. ClusterBiasMF) -------------------------------
     def _prepare_extra(self, train_df: pd.DataFrame, u_indices: np.ndarray, i_indices: np.ndarray) -> None:
         """Initialise extra parameters after the base ones (no-op for plain MF)."""
 

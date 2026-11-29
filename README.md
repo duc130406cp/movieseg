@@ -32,6 +32,7 @@ movieseg/
 │   ├── 04_recommender_models.ipynb
 │   ├── 05_evaluation_and_insights.ipynb
 │   └── 06_latent_space.ipynb
+├── results/                        # Bảng kết quả thực nghiệm (.csv, .json)
 ├── src/
 │   ├── download_data.py
 │   ├── split.py
@@ -45,12 +46,16 @@ movieseg/
 │   ├── mf.py
 │   ├── tune_mf.py
 │   ├── tune_cluster.py
+│   ├── rq3_tables.py
+│   ├── cold_start.py
+│   ├── new_movies.py
 │   ├── itemcf.py
 │   ├── ncf.py
 │   ├── train.py
 │   └── generate_v1_extras.py
 ├── tests/
 ├── ui/
+├── run_all.ps1
 └── requirements.txt
 ```
 
@@ -93,13 +98,17 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
 ## Chạy Demo Local
 
-Backend (FastAPI, cổng 8000):
+Khởi động nhanh cả Backend (cổng 8000) và Frontend (cổng 3000) bằng một lệnh trên PowerShell:
+
+```powershell
+.\run_all.ps1
+```
+
+Hoặc chạy riêng từng dịch vụ:
 
 ```bash
 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
-
-Frontend (Next.js, cổng 3000):
 
 ```bash
 cd ui

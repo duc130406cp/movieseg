@@ -1,6 +1,16 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ErrorBar,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
@@ -114,26 +124,34 @@ interface MetricsSchema {
 }
 
 const CLUSTER_COLORS: Record<number, string> = {
-  0: "#f97316", // Cam: Action / Sci-Fi
-  1: "#8b5cf6", // Tím: Đại chúng
-  2: "#0284c7", // Xanh lam: Comedy / Romance
-  3: "#059669", // Xanh lục: Drama / Romance
-  4: "#db2777", // Hồng: Horror / Thriller
+  0: "#f97316",
+  1: "#8b5cf6",
+  2: "#0284c7",
+  3: "#059669",
+  4: "#db2777",
 };
 
-const CLUSTER_NAMES: Record<number, string> = {
-  0: "Hành động và Viễn tưởng",
-  1: "Khán giả đại chúng",
-  2: "Hài hước và Lãng mạn",
-  3: "Chính kịch và Tình cảm",
-  4: "Kinh dị và Giật gân",
-};
+function getClusterLabel(clusterId: number, topGenres?: string): string {
+  if (!topGenres) return `Nhóm sở thích #${clusterId}`;
+  const names = topGenres
+    .split(",")
+    .map((part) => part.replace(/\s*\([^)]*\)/g, "").trim())
+    .filter(Boolean)
+    .slice(0, 2);
+  return names.length > 0 ? names.join(" / ") : `Nhóm sở thích #${clusterId}`;
+}
 
 const MODEL_DISPLAY_NAMES: Record<string, string> = {
   cluster: "Cluster-Aware MF",
-  mf: "Global Matrix Factorization",
-  itemcf: "Item-based Collaborative Filtering",
+  cluster_aware_mf: "Cluster-Aware MF",
+  mf: "Global MF",
+  global_mf: "Global MF",
+  itemcf: "Item-CF",
+  ncf: "NCF (PyTorch)",
   baseline: "Baseline",
+  most_popular: "MostPop",
+  cluster_bias_mf: "ClusterBias MF",
+  cluster_popularity: "ClusterPop",
 };
 
 const QUICK_MOVIES: MovieItem[] = [
@@ -193,6 +211,7 @@ export default function Home() {
   const [sampleCluster, setSampleCluster] = useState<UserClusterData | null>(null);
   const [sampleRecs, setSampleRecs] = useState<RecommendationItem[]>([]);
   const [loadingSample, setLoadingSample] = useState<boolean>(false);
+  const [sampleError, setSampleError] = useState<string | null>(null);
 
   const [metricsData, setMetricsData] = useState<MetricsSchema | null>(null);
 
@@ -323,6 +342,7 @@ export default function Home() {
   const handleInspectSampleUser = async (uid: number) => {
     setSampleUserId(uid);
     setLoadingSample(true);
+    setSampleError(null);
     try {
       const [clusterRes, recRes] = await Promise.all([
         fetch(`${API_BASE}/users/${uid}/cluster`),
@@ -335,12 +355,55 @@ export default function Home() {
       if (recRes.ok) {
         const rData = await recRes.json();
         setSampleRecs(rData.recommendations || []);
+      } else {
+        const err = await recRes.json().catch(() => null);
+        setSampleRecs([]);
+        setSampleError(err?.detail || `Không thể tải gợi ý cho mô hình '${selectedModel}'`);
       }
     } catch {
+      setSampleError("Không thể kết nối đến backend API.");
     } finally {
       setLoadingSample(false);
     }
   };
+
+  const metricsRows = useMemo(() => {
+    if (!metricsData?.models) return [];
+    const order = [
+      "baseline",
+      "most_popular",
+      "itemcf",
+      "global_mf",
+      "cluster_aware_mf",
+      "cluster_bias_mf",
+      "cluster_popularity",
+      "ncf",
+    ];
+    const entries = Object.entries(metricsData.models);
+    entries.sort(([a], [b]) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+    return entries.map(([key, m]) => ({
+      key,
+      name: MODEL_DISPLAY_NAMES[key] || key,
+      rmse: Number((m.RMSE?.mean ?? 0).toFixed(4)),
+      rmseStd: Number((m.RMSE?.std ?? 0).toFixed(4)),
+      mae: Number((m.MAE?.mean ?? 0).toFixed(4)),
+      maeStd: Number((m.MAE?.std ?? 0).toFixed(4)),
+      p10: Number((m["P@10"]?.mean ?? 0).toFixed(4)),
+      p10Std: Number((m["P@10"]?.std ?? 0).toFixed(4)),
+      r10: Number((m["R@10"]?.mean ?? 0).toFixed(4)),
+      r10Std: Number((m["R@10"]?.std ?? 0).toFixed(4)),
+      ndcg10: Number((m["NDCG@10"]?.mean ?? 0).toFixed(4)),
+      ndcg10Std: Number((m["NDCG@10"]?.std ?? 0).toFixed(4)),
+      coveragePct: Number(((m.coverage?.mean ?? 0) * 100).toFixed(2)),
+      coverageStdPct: Number(((m.coverage?.std ?? 0) * 100).toFixed(2)),
+      diversity: Number((m.diversity?.mean ?? 0).toFixed(3)),
+      novelty: Number((m.novelty?.mean ?? 0).toFixed(2)),
+    }));
+  }, [metricsData]);
 
   const pcaBounds = useMemo(() => {
     if (!clustersSummary?.pca_sample_points || clustersSummary.pca_sample_points.length === 0) {
@@ -600,7 +663,7 @@ export default function Home() {
                             Cụm #{c.cluster_id}
                           </td>
                           <td className="py-2.5 px-3 font-medium text-slate-900">
-                            {CLUSTER_NAMES[c.cluster_id] || `Phân khúc ${c.cluster_id}`}
+                            {getClusterLabel(c.cluster_id, c.top_genres)}
                           </td>
                           <td className="py-2.5 px-3 text-slate-600">{c.top_genres}</td>
                           <td className="py-2.5 px-3 text-right text-slate-900 font-semibold">{formatNumber(c.user_count)} người</td>
@@ -1001,7 +1064,7 @@ export default function Home() {
                   <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
                     <div className="p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
                       <span className="text-xs font-bold text-indigo-900 block">
-                        Phân khúc dự đoán: Cụm #{coldStartResult.predicted_cluster} - {CLUSTER_NAMES[coldStartResult.predicted_cluster] || "Khán giả đặc trưng"}
+                        Phân khúc dự đoán: Cụm #{coldStartResult.predicted_cluster} - {getClusterLabel(coldStartResult.predicted_cluster, coldStartResult.cluster_description)}
                       </span>
                       <p className="text-xs text-slate-600 mt-0.5">{coldStartResult.cluster_description}</p>
                     </div>
@@ -1020,7 +1083,7 @@ export default function Home() {
                           </div>
                           <div className="text-[11px] text-slate-500">{item.genres}</div>
                           <div className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded inline-block">
-                            Lý do: Phù hợp với đặc trưng thể loại của Cụm #{coldStartResult.predicted_cluster}
+                            Lý do: {item.reason || `Phù hợp với đặc trưng thể loại của Cụm #${coldStartResult.predicted_cluster}`}
                           </div>
                         </div>
                       ))}
@@ -1052,7 +1115,11 @@ export default function Home() {
                       >
                         <option value="cluster">Cluster-Aware MF (Đề xuất)</option>
                         <option value="mf">Global Matrix Factorization</option>
+                        <option value="cluster_bias_mf">ClusterBias MF (B1)</option>
+                        <option value="cluster_popularity">ClusterPopularity (B2)</option>
                         <option value="itemcf">Item-based Collaborative Filtering</option>
+                        <option value="ncf">NCF (PyTorch)</option>
+                        <option value="most_popular">MostPop</option>
                         <option value="baseline">Baseline</option>
                       </select>
                     </div>
@@ -1098,18 +1165,23 @@ export default function Home() {
                     <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
                       Kết quả đề xuất ({sampleRecs.length} phim)
                     </h3>
+                    {sampleError && (
+                      <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
+                        {sampleError}
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {sampleRecs.map((item, idx) => (
                         <div key={item.movie_id} className="p-3 rounded-lg border border-slate-200 bg-white space-y-1">
                           <div className="flex justify-between">
                             <span className="text-xs font-bold text-slate-900">#{idx + 1} {item.title}</span>
-                            {item.predicted_rating && (
+                            {item.predicted_rating !== undefined && (
                               <span className="text-xs font-semibold text-indigo-600">{item.predicted_rating} / 5</span>
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500">{item.genres}</div>
-                          <div className="text-[10px] text-slate-500 bg-slate-50 px-2 py-0.5 rounded inline-block">
-                            Mô hình: {MODEL_DISPLAY_NAMES[selectedModel] || selectedModel} | Dự đoán điểm số cá nhân hóa
+                          <div className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded inline-block">
+                            Lý do: {item.reason || `Mô hình ${MODEL_DISPLAY_NAMES[selectedModel] || selectedModel}`}
                           </div>
                         </div>
                       ))}
@@ -1124,11 +1196,66 @@ export default function Home() {
         {/* TAB 5: METRICS */}
         {activeTab === "metrics" && (
           <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">RMSE</h3>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 24 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
+                      <YAxis tick={{ fontSize: 10 }} domain={[0.8, "auto"]} />
+                      <Tooltip />
+                      <Bar dataKey="rmse" name="RMSE" fill="#4f46e5" radius={[4, 4, 0, 0]}>
+                        <ErrorBar dataKey="rmseStd" width={4} strokeWidth={1.5} stroke="#1e1b4b" />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">NDCG@10</h3>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 24 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
+                      <YAxis tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Bar dataKey="ndcg10" name="NDCG@10" fill="#059669" radius={[4, 4, 0, 0]}>
+                        <ErrorBar dataKey="ndcg10Std" width={4} strokeWidth={1.5} stroke="#064e3b" />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Độ bao phủ danh mục (%)</h3>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 24 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
+                      <YAxis tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Bar dataKey="coveragePct" name="Coverage (%)" fill="#0284c7" radius={[4, 4, 0, 0]}>
+                        <ErrorBar dataKey="coverageStdPct" width={4} strokeWidth={1.5} stroke="#0c4a6e" />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+
             <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
               <div>
                 <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Bảng so sánh thực nghiệm giữa các mô hình</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Đo lường trên 6.017 người dùng kiểm thử có đánh giá tích cực, báo cáo trung bình và độ lệch chuẩn qua 3 lượt thử nghiệm ngẫu nhiên.
+                  Đọc trực tiếp từ <code>/models/metrics</code> trên{" "}
+                  {metricsData?.meta?.n_eval_users ? formatNumber(metricsData.meta.n_eval_users) : "—"} người dùng kiểm thử, trung bình ± độ lệch chuẩn qua{" "}
+                  {metricsData?.meta?.model_seeds?.length ?? 3} seed.
                 </p>
               </div>
 
@@ -1140,69 +1267,69 @@ export default function Home() {
                       <th className="py-2.5 px-3 font-semibold text-right">RMSE</th>
                       <th className="py-2.5 px-3 font-semibold text-right">MAE</th>
                       <th className="py-2.5 px-3 font-semibold text-right">Precision@10</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">Recall@10</th>
                       <th className="py-2.5 px-3 font-semibold text-right">NDCG@10</th>
                       <th className="py-2.5 px-3 font-semibold text-right">Độ bao phủ</th>
                       <th className="py-2.5 px-3 font-semibold text-right">Độ đa dạng</th>
+                      <th className="py-2.5 px-3 font-semibold text-right">Độ mới lạ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    <tr className="hover:bg-slate-50/50">
-                      <td className="py-2.5 px-3 font-semibold text-slate-800">Baseline</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.9074 ± 0.0000</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.7184 ± 0.0000</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.0616 ± 0.0000</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.0727 ± 0.0000</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">1.89%</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.882</td>
-                    </tr>
-                    <tr className="hover:bg-slate-50/50">
-                      <td className="py-2.5 px-3 font-semibold text-slate-800">Global Matrix Factorization</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.8960 ± 0.0008</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.7076 ± 0.0008</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.0492 ± 0.0049</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.0532 ± 0.0066</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">3.82%</td>
-                      <td className="py-2.5 px-3 text-right text-slate-700">0.849</td>
-                    </tr>
-                    <tr className="bg-indigo-50/40 hover:bg-indigo-50/70">
-                      <td className="py-2.5 px-3 font-bold text-indigo-700">Cluster-Aware MF</td>
-                      <td className="py-2.5 px-3 text-right font-medium text-slate-900">0.9087 ± 0.0007</td>
-                      <td className="py-2.5 px-3 text-right font-medium text-slate-900">0.7182 ± 0.0008</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-indigo-700">0.0657 ± 0.0008</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-indigo-700">0.0729 ± 0.0018</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-emerald-700">4.90%</td>
-                      <td className="py-2.5 px-3 text-right font-medium text-slate-900">0.840</td>
-                    </tr>
+                    {metricsRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-6 text-center text-slate-400">
+                          Đang tải dữ liệu từ API /models/metrics...
+                        </td>
+                      </tr>
+                    ) : (
+                      metricsRows.map((row) => (
+                        <tr
+                          key={row.key}
+                          className={
+                            row.key === "cluster_aware_mf"
+                              ? "bg-indigo-50/40 hover:bg-indigo-50/70"
+                              : "hover:bg-slate-50/50"
+                          }
+                        >
+                          <td className="py-2.5 px-3 font-semibold text-slate-800">{row.name}</td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">
+                            {row.rmse.toFixed(4)} ± {row.rmseStd.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">
+                            {row.mae.toFixed(4)} ± {row.maeStd.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">
+                            {row.p10.toFixed(4)} ± {row.p10Std.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">
+                            {row.r10.toFixed(4)} ± {row.r10Std.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
+                            {row.ndcg10.toFixed(4)} ± {row.ndcg10Std.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">
+                            {row.coveragePct.toFixed(2)}%
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">{row.diversity.toFixed(3)}</td>
+                          <td className="py-2.5 px-3 text-right text-slate-700">{row.novelty.toFixed(2)}</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
               <p className="text-[11px] text-slate-400 italic">
-                * Các chỉ số RMSE và MAE càng thấp càng tốt; Precision, NDCG, Độ bao phủ và Độ đa dạng càng cao càng tốt.
+                * RMSE và MAE càng thấp càng tốt; Precision@10, Recall@10, NDCG@10, Độ bao phủ, Độ đa dạng và Độ mới lạ càng cao càng tốt.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Hiệu năng của mô hình gợi ý theo cụm</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  1. Cluster-Aware MF đạt Precision@10 là 0.0657 và Recall@10 là 0.0389, cao hơn đáng kể so với mô hình Global MF.
-                </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  2. Độ bao phủ danh mục đạt 4.90%, vượt trội so với Global MF (3.82%) và Baseline (1.89%), giúp giảm thiểu thiên lệch chỉ tập trung vào các phim bom tấn phổ biến.
-                </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  3. Đối với người dùng mới, việc gán cụm khán giả dựa trên một vài bộ phim ban đầu giúp định hướng chính xác sở thích thể loại.
-                </p>
-              </div>
-
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Quy ước thực nghiệm</h3>
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 text-xs space-y-1.5 text-slate-600">
-                  <div>- Loại trừ các phim đã xem trong tập huấn luyện và kiểm định khỏi danh sách gợi ý top-k.</div>
-                  <div>- Dữ liệu phân tách cố định: 70% huấn luyện, 10% kiểm định, 20% kiểm thử.</div>
-                  <div>- Ngưỡng phản hồi tích cực: Điểm đánh giá từ 4.0 trở lên.</div>
-                  <div>- Kiểm tra tính ổn định qua 3 lượt thử nghiệm ngẫu nhiên độc lập 0, 1 và 2.</div>
-                </div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
+              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Quy ước thực nghiệm</h3>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 text-xs space-y-1.5 text-slate-600">
+                <div>- Loại trừ các phim đã xem trong tập huấn luyện và kiểm định khỏi danh sách gợi ý top-k.</div>
+                <div>- Dữ liệu phân tách cố định: 70% huấn luyện, 10% kiểm định, 20% kiểm thử (seed 42).</div>
+                <div>- Ngưỡng phản hồi tích cực: điểm đánh giá từ 4.0 trở lên; độ mới lạ tính theo độ phổ biến trên tập huấn luyện.</div>
+                <div>- Lặp đánh giá trên 3 seed độc lập (0, 1, 2) và hiển thị thanh độ lệch chuẩn trên biểu đồ.</div>
               </div>
             </div>
           </div>

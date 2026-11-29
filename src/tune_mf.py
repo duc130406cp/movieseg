@@ -55,7 +55,6 @@ SEED_CSV_COLUMNS = ["n_factors", "reg", "lr", "seed", "epochs_used", "val_RMSE",
 ALL_STAGES = ("round1", "round2", "seeds", "export")
 
 
-# ---------------------------------------------------------------- data
 def load_train_val(processed_dir: Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
     processed_dir = Path(processed_dir)
     train = pd.read_parquet(processed_dir / "train.parquet")
@@ -71,7 +70,6 @@ def load_movie_genres(data_dir: Path) -> Dict[int, Set[str]]:
     }
 
 
-# ---------------------------------------------------------------- single run
 def evaluate_on_val(
     model: MatrixFactorization,
     train: pd.DataFrame,
@@ -121,7 +119,6 @@ def run_config(
     return row
 
 
-# ---------------------------------------------------------------- grid helpers
 def combined_grid(grids: Iterable[Mapping[str, Sequence[Any]]]) -> Dict[str, List[Any]]:
     merged: Dict[str, Set[Any]] = {}
     for grid in grids:
@@ -224,7 +221,6 @@ def _log_row(prefix: str, row: Mapping[str, Any]) -> None:
               f"({row['seconds']:.1f}s)", flush=True)
 
 
-# ---------------------------------------------------------------- stages
 def run_grid_round(
     train: pd.DataFrame,
     val: pd.DataFrame,
@@ -440,7 +436,6 @@ def export_best(
     return export_dir
 
 
-# ---------------------------------------------------------------- CLI
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Tune Global MF on the validation split.")
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))

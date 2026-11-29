@@ -35,7 +35,8 @@ models/*
 
 # Results and logs
 results/*
-!results/.gitkeep
+!results/*.csv
+!results/*.json
 *.log
 
 # Jupyter Notebook checkpoints

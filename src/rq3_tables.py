@@ -35,7 +35,6 @@ from src.significance import ALPHA, BOOTSTRAP_SEED, N_BOOTSTRAP, average_over_se
 
 RANKING_METRICS = ("P@10", "R@10", "NDCG@10")
 DIFF_METRICS = ("P@10", "NDCG@10")
-# Models whose rating predictions are meaningful; popularity models predict item means (RMSE left empty).
 RATING_MODELS = ("baseline", "global_mf", "cluster_aware_mf", "cluster_bias_mf", "itemcf")
 CLUSTER_MODELS = ("global_mf", "cluster_aware_mf", "cluster_bias_mf", "most_popular", "cluster_popularity", "baseline")
 CLUSTER_COMPARISONS = (
@@ -51,7 +50,6 @@ ACTIVITY_LABELS = ("low", "mid", "high")
 K_CLUSTERS = 5
 
 
-# ----------------------------------------------------------------------------- clusters
 def align_to_reference(reference_centers: np.ndarray, centers: np.ndarray) -> np.ndarray:
     """mapping[j] = reference cluster matched to cluster j (min total centroid distance, Hungarian)."""
     cost = np.linalg.norm(np.asarray(centers)[:, None, :] - np.asarray(reference_centers)[None, :, :], axis=2)
@@ -105,7 +103,6 @@ def describe_clusters(genre_profiles: pd.DataFrame, labels: pd.Series, top_n: in
     return pd.DataFrame(rows)
 
 
-# ----------------------------------------------------------------------------- activity
 def activity_tertiles(train: pd.DataFrame) -> Tuple[pd.Series, Dict[str, float]]:
     """Users split by number of TRAIN ratings: low <= q1 < mid <= q2 < high (q = 1/3, 2/3 quantiles)."""
     counts = train.groupby("user_id").size()
@@ -117,7 +114,6 @@ def activity_tertiles(train: pd.DataFrame) -> Tuple[pd.Series, Dict[str, float]]
     return group, {"q1": q1, "q2": q2}
 
 
-# ----------------------------------------------------------------------------- tables
 def group_table(
     per_user: pd.DataFrame,
     groups_by_seed: pd.DataFrame,
@@ -190,7 +186,6 @@ def group_diff_table(
     return pd.DataFrame(rows).reindex(columns=columns)
 
 
-# ----------------------------------------------------------------------------- main
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="RQ3 tables by user cluster and activity level.")
     parser.add_argument("--model-dir", type=Path, default=Path("models/v2"))
@@ -210,7 +205,6 @@ def main() -> None:
     train = pd.read_parquet(args.processed_dir / "train.parquet")
     _, movies = load_raw_movielens_metadata(args.data_dir)
 
-    # clusters ---------------------------------------------------------------
     genre_profiles = build_user_genre_matrix(train, movies, normalize="l1")
     raw, aligned = cluster_labels_by_seed(genre_profiles, seeds)
     saved_path = args.model_dir / "user_clusters.parquet"
@@ -234,7 +228,6 @@ def main() -> None:
     by_cluster_diff = group_diff_table(per_user, consensus, CLUSTER_COMPARISONS, "cluster")
     by_cluster_diff.to_csv(args.out / "by_cluster_diff.csv", index=False)
 
-    # activity ---------------------------------------------------------------
     activity, cuts = activity_tertiles(train)
     counts = train.groupby("user_id").size()
     print(f"activity tertile cuts (train ratings per user): q1={cuts['q1']:g}, q2={cuts['q2']:g}")

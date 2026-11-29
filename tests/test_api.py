@@ -141,7 +141,7 @@ def test_health_endpoint():
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "healthy"
-    assert data["artifacts_version"] == "v1"
+    assert data["artifacts_version"] == api.main.ARTIFACTS_VERSION
 
 
 def test_metrics_endpoint():
@@ -169,6 +169,28 @@ def test_recommendations_endpoint():
     assert data["k"] == 5
     assert len(data["recommendations"]) == 5
     assert "title" in data["recommendations"][0]
+    assert "reason" in data["recommendations"][0]
+    assert data["recommendations"][0]["reason"]
+
+
+def test_recommendations_itemcf_and_ncf():
+    res_itemcf = client.get("/users/1/recommendations?k=3&model=itemcf")
+    assert res_itemcf.status_code == 200
+    assert res_itemcf.json()["model"] == "itemcf"
+
+    had_ncf = "ncf_model" in api.main.artifacts
+    prev_ncf = api.main.artifacts.get("ncf_model")
+    try:
+        api.main.artifacts["ncf_model"] = DummyModel([1, 2, 3, 4, 5])
+        res_ncf = client.get("/users/1/recommendations?k=3&model=ncf")
+        assert res_ncf.status_code == 200
+        assert res_ncf.json()["model"] == "ncf"
+        assert len(res_ncf.json()["recommendations"]) == 3
+    finally:
+        if had_ncf:
+            api.main.artifacts["ncf_model"] = prev_ncf
+        else:
+            api.main.artifacts.pop("ncf_model", None)
 
 
 def test_movies_endpoint():
@@ -186,6 +208,8 @@ def test_cold_start_endpoint():
     data = response.json()
     assert "predicted_cluster" in data
     assert len(data["recommendations"]) == 3
+    assert "reason" in data["recommendations"][0]
+    assert data["recommendations"][0]["reason"]
 
 
 def test_rules_endpoint():

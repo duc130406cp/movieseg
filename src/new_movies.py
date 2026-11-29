@@ -53,7 +53,6 @@ COMPARISONS = (
 _YEAR = re.compile(r"\((\d{4})\)\s*$")
 
 
-# ----------------------------------------------------------------------------- data
 def new_movie_ids(movies: pd.DataFrame, year: int = NEW_YEAR) -> List[int]:
     """Movies whose title ends with "(<year>)" (so "Fantasia 2000 (1999)" is not new)."""
     years = movies["title"].str.extract(_YEAR, expand=False)
@@ -89,7 +88,6 @@ def unit_rows(x: np.ndarray) -> np.ndarray:
     return np.divide(x, norms, out=np.zeros_like(x), where=norms > 0)
 
 
-# ----------------------------------------------------------------------------- profiles
 class Profiles:
     """User, cluster and global genre profiles fitted on the reduced train for one seed."""
 
@@ -121,7 +119,6 @@ class Profiles:
         return np.vstack(rows)
 
 
-# ----------------------------------------------------------------------------- ranking
 def tiebreak_order(seed: int, user_id: int, n_items: int) -> np.ndarray:
     """Random priority per candidate (lower = earlier), keyed on (seed, user): same for every method."""
     return np.random.default_rng([int(seed), int(user_id)]).permutation(n_items)
@@ -211,7 +208,6 @@ def diff_table(per_user: pd.DataFrame, n_bootstrap: int = N_BOOTSTRAP, seed: int
     return pd.DataFrame(rows).reindex(columns=columns)
 
 
-# ----------------------------------------------------------------------------- main
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="New-movie (genre-only) ranking experiment for H4.")
     parser.add_argument("--out", type=Path, default=Path("results"))

@@ -68,7 +68,6 @@ COMPARISONS = (
 )
 
 
-# ----------------------------------------------------------------------------- users
 def liked_sets(df: pd.DataFrame, threshold: float = LIKE_THRESHOLD) -> Dict[int, Set[int]]:
     liked = df[df["rating"] >= threshold]
     return {int(u): set(int(m) for m in g) for u, g in liked.groupby("user_id")["movie_id"]}
@@ -102,7 +101,6 @@ def sample_seed_movies(liked_train: Set[int], n: int, seed: int, user_id: int) -
     return sorted(int(m) for m in rng.choice(pool, size=n, replace=False))
 
 
-# ----------------------------------------------------------------------------- endpoint logic
 def endpoint_genre_vector(movie_ids: Iterable[int], movies_dict: Mapping[int, Mapping[str, Any]],
                           all_genres: Sequence[str]) -> np.ndarray:
     """Same computation as POST /recommend/cold-start (api/main.py): genre counts over the given
@@ -127,7 +125,6 @@ def assign_cluster(cluster_model: Any, movie_ids: Iterable[int], movies_dict: Ma
     return int(cluster_model.predict(endpoint_genre_vector(movie_ids, movies_dict, all_genres))[0])
 
 
-# ----------------------------------------------------------------------------- warm-side fit
 class WarmContext:
     """Everything the system knows, fitted on the TRAIN ratings of warm users only."""
 
@@ -162,7 +159,6 @@ class WarmContext:
         return assign_cluster(self.cluster_model, seed_movies, self.movies_dict, self.all_genres)
 
 
-# ----------------------------------------------------------------------------- ranking
 def _unit_rows(x: np.ndarray) -> np.ndarray:
     norms = np.linalg.norm(x, axis=1, keepdims=True)
     return np.divide(x, norms, out=np.zeros_like(x), where=norms > 0)
@@ -214,7 +210,6 @@ def per_user_metrics(recs: np.ndarray, truths: Sequence[Set[int]], k: int = K) -
     return {"P@10": np.array(p), "R@10": np.array(r), "NDCG@10": np.array(ndcg)}
 
 
-# ----------------------------------------------------------------------------- experiment
 class ColdInputs:
     """Seed movies, endpoint vectors, assigned clusters and ground truth for one (users, n, seed)."""
 
@@ -401,7 +396,6 @@ def recommendation_json(tuning: pd.DataFrame, chosen, summary: pd.DataFrame, dif
     }
 
 
-# ----------------------------------------------------------------------------- main
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Cold-start experiment for new users (H5).")
     parser.add_argument("--out", type=Path, default=Path("results"))

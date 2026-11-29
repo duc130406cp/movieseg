@@ -97,7 +97,6 @@ class Context:
         return evaluate_on_val(model, self.train, self.val, self.movie_genres)
 
 
-# ---------------------------------------------------------------- shared helpers
 def read_tuning(out_dir: Path) -> Dict[str, Any]:
     path = Path(out_dir) / "tuning.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -166,7 +165,6 @@ def print_top(table: pd.DataFrame, title: str, n: int = 5) -> None:
         print(table.sort_values(CRITERION, ascending=False).head(n).to_string(index=False), flush=True)
 
 
-# ---------------------------------------------------------------- A: Cluster-Aware MF
 CMF_COLUMNS = ["stage", "seed", "n_factors", "reg", "lr", "epochs_used", "epochs_max", "n_cluster_models"] + VAL_COLS + ["seconds"]
 
 
@@ -268,7 +266,6 @@ def stage_cluster_mf(ctx: Context, out_dir: Path) -> Dict[str, Any]:
     return summary
 
 
-# ---------------------------------------------------------------- B1: ClusterBiasMF
 B1_COLUMNS = ["stage", "seed", "lambda_c", "n_factors", "reg", "lr", "epochs_used"] + VAL_COLS + ["seconds"]
 
 
@@ -364,7 +361,6 @@ def stage_cluster_bias(ctx: Context, out_dir: Path) -> Dict[str, Any]:
     return summary
 
 
-# ---------------------------------------------------------------- B2: ClusterPopularityModel
 B2_COLUMNS = ["seed", "w"] + VAL_COLS + ["seconds"]
 
 
@@ -420,7 +416,6 @@ def stage_cluster_pop(ctx: Context, out_dir: Path) -> Dict[str, Any]:
     return summary
 
 
-# ---------------------------------------------------------------- misc
 def _print_final(name: str, final: Mapping[str, Any], gap: float, within_noise: bool) -> None:
     flags = final.get("edge_of_grid") or []
     print(f"Selected {name}: " + ", ".join(f"{k}={final[k]}" for k in ("n_factors", "reg", "lr", "lambda_c", "w", "epochs_used") if k in final)

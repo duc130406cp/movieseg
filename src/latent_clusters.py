@@ -36,7 +36,6 @@ from src.preprocessing import build_user_genre_matrix, load_raw_movielens_metada
 from src.recsys import evaluate
 from src.train import MODEL_SEEDS, _build_metrics
 
-# TV1's models / tests (tv1/mostpop-wilcoxon, tv1/cluster-signals); local equivalents until they are on main.
 try:
     from src.recsys import MostPopModel
 except ImportError:  # pragma: no cover - depends on which branch is checked out
@@ -146,8 +145,6 @@ def fit_cluster_mf(
     seed: int,
     early_stopping: bool,
 ) -> ClusterAwareMF:
-    # Same procedure as ClusterAwareMF.train_cluster_models on tv1/cluster-signals: one shared
-    # config, per-cluster early stopping on that cluster's VAL ratings, fitted global MF as fallback.
     models: Dict[int, MatrixFactorization] = {}
     for c_id in sorted(user_clusters.unique()):
         users = set(user_clusters[user_clusters == c_id].index)
@@ -281,7 +278,6 @@ def run_latent_cluster_pipeline(
     genre_profiles = build_user_genre_matrix(train, movies, normalize="l1")
     exclusions_df = pd.concat([train, val], ignore_index=True)
     n_eval_users = int(test.loc[test["rating"] >= LIKE_THRESHOLD, "user_id"].nunique())
-    # Same truth / exclusion sets as evaluate() builds internally.
     truth = {
         int(u): set(g["movie_id"].astype(int))
         for u, g in test[test["rating"] >= LIKE_THRESHOLD].groupby("user_id")
