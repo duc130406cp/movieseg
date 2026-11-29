@@ -1,0 +1,16 @@
+{
+  "fit_seconds": 4.515450900013093,
+  "evaluation_seconds": 52.59292049999931,
+  "total_seconds": 57.1083714000124,
+  "n_train_ratings": 699288,
+  "n_test_ratings": 200648,
+  "n_eval_users": 6017,
+  "fit_count": 1,
+  "evaluation_count": 1,
+  "deterministic": true,
+  "model_seeds": [
+    0,
+    1,
+    2
+  ]
+}

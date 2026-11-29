@@ -1,0 +1,60 @@
+{
+  "model": "MatrixFactorization (biased SGD)",
+  "params": {
+    "n_factors": 16,
+    "n_epochs": 60,
+    "lr": 0.01,
+    "reg": 0.005,
+    "random_state": 0
+  },
+  "epochs_used": 13,
+  "seed": 0,
+  "n_users": 6040,
+  "n_items": 3671,
+  "prediction": "r_hat = mu + bu[u] + bi[j] + P[u] . Q[j], clipped to [1, 5]",
+  "mapping": {
+    "P.npy": "float32 (n_users, n_factors); row i <-> user_ids[i]",
+    "bu.npy": "float32 (n_users,); entry i <-> user_ids[i]",
+    "Q.npy": "float32 (n_items, n_factors); row j <-> movie_ids[j]",
+    "bi.npy": "float32 (n_items,); entry j <-> movie_ids[j]",
+    "user_ids.npy": "int64 original MovieLens user_id, sorted ascending",
+    "movie_ids.npy": "int64 original MovieLens movie_id, sorted ascending",
+    "mu.json": "global mean rating of the training set"
+  },
+  "load_with": "from src.mf import MatrixFactorization; MatrixFactorization.load_arrays(dir)",
+  "selected_by": "highest mean val_NDCG@10 over seeds [0, 1, 2] among the top-5 single-seed configs",
+  "trained_on": "train split only (data/processed/train.parquet)",
+  "early_stopping": {
+    "metric": "val_RMSE",
+    "max_epochs": 60,
+    "patience": 3,
+    "note": "params.n_epochs is the max; weights are from epoch epochs_used"
+  },
+  "epochs_used_median_over_seeds": 14,
+  "val_metrics": {
+    "val_RMSE": 0.8862155807984923,
+    "val_MAE": 0.6930216664992037,
+    "val_P@10": 0.038392402916737324,
+    "val_R@10": 0.044481801689067325,
+    "val_NDCG@10": 0.051902470145304413
+  },
+  "val_metrics_mean_std_over_seeds": {
+    "val_NDCG@10": {
+      "mean": 0.05346154394641587,
+      "std": 0.0014091775137648637
+    },
+    "val_P@10": {
+      "mean": 0.039669888643943246,
+      "std": 0.0013344307325558569
+    },
+    "val_RMSE": {
+      "mean": 0.886187833623254,
+      "std": 0.0011624586307300336
+    }
+  },
+  "within_seed_noise": true,
+  "edge_of_grid": [
+    "reg=0.005 (min of grid)"
+  ],
+  "exported_at": "2026-11-29T12:32:35"
+}

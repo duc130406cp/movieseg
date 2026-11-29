@@ -26,12 +26,12 @@ def load_config() -> Dict[str, str]:
                 return json.load(f)
         except Exception:
             pass
-    return {"model_dir": "models/v1", "artifacts_version": "v1"}
+    return {"model_dir": "models/artifacts", "artifacts_version": "artifacts"}
 
 
 config = load_config()
-MODELS_DIR = Path(config.get("model_dir", "models/v1"))
-ARTIFACTS_VERSION = str(config.get("artifacts_version", "v1"))
+MODELS_DIR = Path(config.get("model_dir", "models/artifacts"))
+ARTIFACTS_VERSION = str(config.get("artifacts_version", "artifacts"))
 
 app = FastAPI(
     title="Cluster-Aware Movie Recommendation API",
@@ -102,6 +102,12 @@ def load_artifacts():
     if (MODELS_DIR / "eda_stats.json").exists():
         with open(MODELS_DIR / "eda_stats.json", "r", encoding="utf-8") as f:
             artifacts["eda_stats"] = json.load(f)
+
+    if (MODELS_DIR / "movie_posters.json").exists():
+        with open(MODELS_DIR / "movie_posters.json", "r", encoding="utf-8") as f:
+            artifacts["movie_posters"] = json.load(f)
+    else:
+        artifacts["movie_posters"] = {}
 
     for key, filename in (
         ("cluster_model", "cluster_model.joblib"),
@@ -201,6 +207,10 @@ def _build_reason(
 class ColdStartRequest(BaseModel):
     favorite_movie_ids: List[int] = Field(..., description="List of movie IDs liked by user")
     k: int = Field(default=10, ge=1, le=100)
+    model: str = Field(
+        default="cluster",
+        pattern="^(cluster|mf|baseline|most_popular|cluster_popularity)$",
+    )
 
 
 @app.get("/health")
@@ -371,6 +381,7 @@ def get_recommendations(
 
     rec_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=k)]
     movies_dict = artifacts.get("movies_dict", {})
+    posters = artifacts.get("movie_posters", {})
     user_cluster = artifacts.get("user_clusters", {}).get(user_id)
     cluster_id = int(user_cluster) if user_cluster is not None else None
 
@@ -386,6 +397,8 @@ def get_recommendations(
             "predicted_rating": round(pred_score, 2),
             "reason": reason,
         }
+        if str(mid) in posters:
+            item["poster_url"] = posters[str(mid)]
         if matched_rule is not None:
             item["matched_rule"] = matched_rule
         results.append(item)
@@ -436,11 +449,35 @@ def cold_start_recommend(request: ColdStartRequest):
             profile_str = str(match.iloc[0]["top_genres"])
 
     c_model = cluster_mf.cluster_mf_models.get(predicted_cluster, cluster_mf.global_mf)
-    rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=request.k, exclude_items=valid_favs)]
+    if request.model == "mf":
+        chosen_model = artifacts.get("global_mf") or cluster_mf.global_mf
+    elif request.model == "baseline":
+        chosen_model = artifacts.get("baseline_model") or cluster_mf.global_mf
+    elif request.model == "most_popular":
+        chosen_model = artifacts.get("most_popular_model") or cluster_mf.global_mf
+    elif request.model == "cluster_popularity":
+        chosen_model = artifacts.get("cluster_popularity") or c_model
+    else:
+        chosen_model = c_model
 
+    if hasattr(chosen_model, "recommend"):
+        try:
+            rec_ids = [int(x) for x in chosen_model.recommend(user_id=-1, k=request.k, exclude_items=valid_favs)]
+        except TypeError:
+            raw_ids = [int(x) for x in chosen_model.recommend(user_id=-1, k=request.k + len(valid_favs))]
+            rec_ids = [x for x in raw_ids if x not in valid_favs][: request.k]
+    else:
+        rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=request.k, exclude_items=valid_favs)]
+
+    posters = artifacts.get("movie_posters", {})
     results = []
     for mid in rec_ids:
         meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
+        try:
+            pred_score = float(chosen_model.predict_one(-1, mid))
+        except Exception:
+            pred_score = float(c_model.predict_one(-1, mid))
+        pred_score = max(1.0, min(5.0, pred_score))
         reason, matched_rule = _build_reason(
             mid, cluster_id=predicted_cluster, favorite_ids=valid_favs
         )
@@ -448,8 +485,11 @@ def cold_start_recommend(request: ColdStartRequest):
             "movie_id": int(mid),
             "title": str(meta.get("title", "Unknown Title")),
             "genres": str(meta.get("genres", "")),
+            "predicted_rating": round(pred_score, 2),
             "reason": reason,
         }
+        if str(mid) in posters:
+            item["poster_url"] = posters[str(mid)]
         if matched_rule is not None:
             item["matched_rule"] = matched_rule
         results.append(item)
@@ -457,6 +497,8 @@ def cold_start_recommend(request: ColdStartRequest):
     return {
         "predicted_cluster": int(predicted_cluster),
         "cluster_description": profile_str,
+        "model": request.model,
+        "k": int(request.k),
         "recommendations": results,
     }
 

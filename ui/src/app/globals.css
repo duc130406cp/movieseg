@@ -3,25 +3,72 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --raised: #eef1f5;
+  --border: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --text-primary: #111827;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(37, 99, 235, 0.08);
+  --accent-border: rgba(37, 99, 235, 0.25);
+  --positive: #15803d;
+  --positive-soft: rgba(21, 128, 61, 0.08);
+  --positive-border: rgba(21, 128, 61, 0.25);
+  --warning: #b45309;
+  --negative: #dc2626;
+  --chart-grid: rgba(15, 23, 42, 0.08);
+  --chart-bar: #94a3b8;
+  --chart-bar-muted: #cbd5e1;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root.dark {
+  --bg: #0f1115;
+  --surface: #161920;
+  --raised: #1f242e;
+  --border: rgba(241, 245, 249, 0.1);
+  --border-strong: rgba(241, 245, 249, 0.18);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #7b8798;
+  --accent: #60a5fa;
+  --accent-fg: #0f1115;
+  --accent-soft: rgba(96, 165, 250, 0.12);
+  --accent-border: rgba(96, 165, 250, 0.3);
+  --positive: #34d399;
+  --positive-soft: rgba(52, 211, 153, 0.11);
+  --positive-border: rgba(52, 211, 153, 0.28);
+  --warning: #fbbf24;
+  --negative: #f87171;
+  --chart-grid: rgba(241, 245, 249, 0.08);
+  --chart-bar: #475569;
+  --chart-bar-muted: #334155;
+  --shadow-sm: none;
+}
+
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--text-primary);
+  background-color: var(--bg);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

@@ -1,0 +1,124 @@
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+import os
+from pathlib import Path
+import re
+from typing import Dict, Optional, Tuple
+
+import pandas as pd
+import requests
+
+TMDB_SEARCH_URL = "https://api.themoviedb.org/3/search/movie"
+TMDB_IMG_BASE = "https://image.tmdb.org/t/p/w342"
+QUICK_MOVIE_IDS = {1, 2571, 480, 858, 260, 296, 318, 593, 1270, 356}
+
+
+def parse_movielens_title(raw_title: str) -> Tuple[str, Optional[str]]:
+    year_match = re.search(r"\((\d{4})\)\s*$", raw_title)
+    year = year_match.group(1) if year_match else None
+    base = raw_title[: year_match.start()].strip() if year_match else raw_title.strip()
+    base = re.sub(r"\s*\([^)]*\)\s*$", "", base).strip()
+    article = re.match(r"^(.*),\s*(The|A|An)$", base, flags=re.IGNORECASE)
+    if article:
+        base = f"{article.group(2)} {article.group(1)}"
+    return base, year
+
+
+def _fetch_one(
+    movie_id: int,
+    raw_title: str,
+    headers: Dict[str, str],
+    api_key: Optional[str],
+) -> Tuple[int, Optional[str]]:
+    query, year = parse_movielens_title(raw_title)
+    params: Dict[str, str] = {"query": query, "include_adult": "false"}
+    if year:
+        params["year"] = year
+    if api_key and "Authorization" not in headers:
+        params["api_key"] = api_key
+
+    try:
+        resp = requests.get(TMDB_SEARCH_URL, headers=headers, params=params, timeout=8)
+        if resp.status_code != 200:
+            return movie_id, None
+        results = resp.json().get("results") or []
+        if not results and year:
+            params.pop("year", None)
+            resp = requests.get(TMDB_SEARCH_URL, headers=headers, params=params, timeout=8)
+            if resp.status_code == 200:
+                results = resp.json().get("results") or []
+        for item in results:
+            poster_path = item.get("poster_path")
+            if poster_path:
+                return movie_id, f"{TMDB_IMG_BASE}{poster_path}"
+    except requests.RequestException:
+        return movie_id, None
+    return movie_id, None
+
+
+def fetch_posters(
+    models_dir: Path = Path("models/v2"),
+    processed_dir: Path = Path("data/processed"),
+    limit: int = 300,
+    max_workers: int = 8,
+) -> Dict[str, str]:
+    bearer = os.getenv("TMDB_BEARER_TOKEN", "").strip()
+    api_key = os.getenv("TMDB_API_KEY", "").strip() or None
+    if not bearer and not api_key:
+        raise RuntimeError("Set TMDB_BEARER_TOKEN or TMDB_API_KEY in environment variables.")
+
+    headers = {"accept": "application/json"}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+
+    movies_df = pd.read_parquet(models_dir / "movies_meta.parquet")
+    train_df = pd.read_parquet(processed_dir / "train.parquet")
+
+    pop_ids = train_df["movie_id"].value_counts().head(limit).index.astype(int).tolist()
+    high_rated = (
+        train_df.groupby("movie_id")["rating"]
+        .agg(["count", "mean"])
+        .query("count >= 25")
+        .sort_values("mean", ascending=False)
+        .head(150)
+        .index.astype(int)
+        .tolist()
+    )
+    target_ids = list(dict.fromkeys(list(QUICK_MOVIE_IDS) + pop_ids + high_rated))
+    title_map = movies_df.set_index("movie_id")["title"].to_dict()
+
+    out_path = models_dir / "movie_posters.json"
+    posters: Dict[str, str] = {}
+    if out_path.exists():
+        posters = json.loads(out_path.read_text(encoding="utf-8"))
+
+    pending = [
+        (mid, str(title_map[mid]))
+        for mid in target_ids
+        if mid in title_map and str(mid) not in posters
+    ]
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(_fetch_one, mid, title, headers, api_key) for mid, title in pending]
+        for fut in as_completed(futures):
+            mid, url = fut.result()
+            if url:
+                posters[str(mid)] = url
+
+    out_path.write_text(json.dumps(posters, indent=2, sort_keys=True), encoding="utf-8")
+    return posters
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Fetch TMDB poster URLs for top MovieLens movies.")
+    parser.add_argument("--out", type=Path, default=Path("models/v2"))
+    parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
+    parser.add_argument("--limit", type=int, default=300)
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    result = fetch_posters(models_dir=args.out, processed_dir=args.processed_dir, limit=args.limit)
+    print(f"Saved {len(result)} poster URLs to {args.out / 'movie_posters.json'}")

@@ -1,123 +1,172 @@
-# movieseg
+# MovieSeg
+<p align="center">
+  <img src="ui/src/app/icon.svg" alt="MovieSeg Logo" width="120">
+</p>
 
-Bài tập lớn môn **Khai phá và phân tích dữ liệu** — đề tài **Cluster-Aware Movie Recommendation on MovieLens**.
+**MovieSeg** là hệ thống phân tích khán giả và gợi ý phim trên tập dữ liệu **MovieLens 1M** cho bài tập lớn môn **Khai phá và phân tích dữ liệu** (*Cluster-Aware Movie Recommendation on MovieLens*). Hệ thống được xây dựng theo kiến trúc Client-Server, kết hợp phân cụm người xem **K-Means**, khai phá luật kết hợp **FP-Growth** và các mô hình gợi ý từ **Matrix Factorization** đến **Neural Collaborative Filtering (PyTorch)** qua giao diện web trực quan và API tốc độ cao.
 
-Câu hỏi trung tâm:
-> Phân cụm người dùng trước rồi gợi ý trong từng cụm có tốt hơn gợi ý trên toàn bộ dữ liệu không, và nhóm người xem nào được lợi nhất?
+> **Câu hỏi nghiên cứu trung tâm:** Phân cụm người dùng trước rồi gợi ý trong từng cụm có tốt hơn gợi ý trên toàn bộ dữ liệu không, và nhóm người xem nào được lợi nhất?
 
-## Nội dung chính
+## Tính năng chính
 
-- **EDA:** Khám phá MovieLens 1M, độ thưa ma trận tương tác, phân phối điểm, quan hệ nhân khẩu học và thể loại.
-- **Phân khúc khán giả (RQ1):** Vector sở thích thể loại trên tập train, thống kê Hopkins, so sánh thuật toán phân cụm, kiểm định độ ổn định (ARI) và Chi-square với nhân khẩu học.
-- **Luật kết hợp (RQ2):** FP-Growth trên tập đánh giá tích cực (`rating >= 4.0`) cho cả phim và thể loại; so sánh định lượng luật toàn cục và luật theo từng cụm.
-- **Hệ thống gợi ý (RQ3):** Baseline, Item-based CF, Matrix Factorization (SGD, tinh chỉnh trên validation), Cluster-Aware MF và khung NCF (PyTorch). Đánh giá thống nhất qua `src/recsys.py` (RMSE, MAE, Precision@10, Recall@10, NDCG@10, Coverage, Diversity, Novelty).
-- **Demo local:** Backend FastAPI (`api/main.py`) và giao diện Next.js 5 tab (`ui/`).
+- **Khám phá dữ liệu (EDA)**: Thống kê tập **MovieLens 1M** (`1,000,209` lượt đánh giá, `6,040` người dùng, `3,883` phim thuộc `18` thể loại), phân phối điểm 1–5 sao, top thể loại, hiện tượng long-tail, chỉ số Hopkins và kiểm định Chi-square theo nhân khẩu học.
+- **Phân khúc khán giả (RQ1)**: Phân cụm người xem theo vector sở thích thể loại chuẩn hóa L1 trên tập huấn luyện, đối chiếu K-Means / GMM / Agglomerative, trực quan hóa không gian PCA 2D tương tác theo từng cụm.
+- **Luật kết hợp FP-Growth (RQ2)**: Khai phá tập phim thường cùng nhận đánh giá tích cực (`>= 4.0` sao) trên toàn bộ dữ liệu và riêng từng cụm, hỗ trợ tra cứu theo cụm, mã phim, ngưỡng `Lift` và `Support`.
+- **Gợi ý phim cho người dùng mới & hiện có**: Hỗ trợ **Cold-Start** (chọn phim yêu thích để dự đoán cụm và nhận gợi ý ngay) lẫn tra cứu người dùng có sẵn, chọn mô hình đề xuất, hiển thị poster thật từ TMDB, điểm dự báo theo 4 ngưỡng màu, lý do giải thích và nút **Xem thêm 10 phim**.
+- **So sánh thực nghiệm 8 mô hình (RQ3)**: Đánh giá thống nhất `Baseline`, `MostPop`, `Item-CF`, `Global MF`, `Cluster-Aware MF`, `ClusterBias MF`, `ClusterPop` và `NCF (PyTorch)` qua 3 seed độc lập với đầy đủ `RMSE`, `MAE`, `P@10`, `R@10`, `NDCG@10`, `Coverage`, `Diversity`, `Novelty`.
+- **Giao diện Light / Dark mode**: Thiết kế phẳng gọn nhẹ, hỗ trợ chuyển đổi sáng/tối và đồng bộ trực tiếp với số liệu từ `models/artifacts/`.
 
-## Cấu trúc thư mục
+## Cấu trúc dự án
+
+Dự án bao gồm 3 phần chính:
+1. **Pipeline & Notebooks (`src/`, `notebooks/`)**: Tiền xử lý dữ liệu, chia tập `train/val/test` cố định (seed 42), huấn luyện 8 mô hình, khai phá luật FP-Growth và xuất bảng kết quả thực nghiệm vào `models/artifacts/` và `results/`.
+2. **Backend API (`api/`)**: Xây dựng bằng FastAPI, cung cấp API tra cứu EDA, phân cụm, luật kết hợp, gợi ý cá nhân hóa, cold-start và bảng chỉ số đánh giá.
+3. **Frontend App (`ui/`)**: Giao diện web Next.js 5 tab, trực quan hóa biểu đồ Recharts, PCA 2D và hiển thị poster phim TMDB.
 
 ```text
 movieseg/
-├── api/
-│   ├── config.json
-│   └── main.py
-├── data/
-│   ├── raw/                        # MovieLens 1M
-│   └── processed/                  # train/val/test.parquet (seed 42)
-├── models/
-│   └── v1/                         # Artifacts (.joblib, .parquet, metrics.json)
-├── notebooks/
+├── api/                              # FastAPI backend server
+│   ├── config.json                   # Cấu hình thư mục artifacts
+│   └── main.py                       # Entry point API
+├── ui/                               # Next.js web application (5 tab)
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── icon.svg              # Logo & favicon MovieSeg
+│   │   │   ├── globals.css           # Bảng màu Light / Dark mode
+│   │   │   ├── layout.tsx            # Font Inter + JetBrains Mono (Vietnamese)
+│   │   │   └── page.tsx              # Giao diện chính 5 tab
+│   │   └── components/
+│   │       ├── BrandLogo.tsx         # Biểu tượng kính lúp soi khung phim 35mm
+│   │       └── MoviePoster.tsx       # Hiển thị poster TMDB + fallback
+│   └── package.json
+├── notebooks/                        # 6 notebook phân tích & báo cáo
 │   ├── 01_eda.ipynb
 │   ├── 02_clustering.ipynb
 │   ├── 03_association_rules.ipynb
 │   ├── 04_recommender_models.ipynb
 │   ├── 05_evaluation_and_insights.ipynb
 │   └── 06_latent_space.ipynb
-├── results/                        # Bảng kết quả thực nghiệm (.csv, .json)
-├── src/
-│   ├── download_data.py
-│   ├── split.py
-│   ├── preprocessing.py
-│   ├── clustering.py
-│   ├── latent_clusters.py
-│   ├── check_genre_mapping.py
-│   ├── rules.py
-│   ├── recsys.py
-│   ├── significance.py
-│   ├── mf.py
-│   ├── tune_mf.py
-│   ├── tune_cluster.py
-│   ├── rq3_tables.py
-│   ├── cold_start.py
-│   ├── new_movies.py
-│   ├── itemcf.py
-│   ├── ncf.py
-│   ├── train.py
-│   └── generate_v1_extras.py
-├── tests/
-├── ui/
-├── run_all.ps1
-└── requirements.txt
+├── src/                              # Mã nguồn pipeline ML & đánh giá
+│   ├── download_data.py              # Tải MovieLens 1M
+│   ├── split.py                      # Chia tập 70/10/20 (seed 42)
+│   ├── preprocessing.py              # Vector sở thích thể loại (L1)
+│   ├── clustering.py                 # K-Means, GMM, Agglomerative, Hopkins, ARI
+│   ├── rules.py                      # Luật kết hợp FP-Growth toàn cục & theo cụm
+│   ├── recsys.py                     # Khung đánh giá 8 chỉ số & 3 seed
+│   ├── mf.py                         # Global MF, Cluster-Aware MF, ClusterBias MF
+│   ├── itemcf.py                     # Item-based Collaborative Filtering
+│   ├── ncf.py                        # Neural Collaborative Filtering (PyTorch)
+│   ├── tune_mf.py                    # Tinh chỉnh siêu tham số MF trên validation
+│   ├── tune_cluster.py               # Tinh chỉnh tham số theo cụm
+│   ├── rq3_tables.py                 # Xuất bảng đối chứng theo cụm & mức độ hoạt động
+│   ├── train.py                      # Pipeline huấn luyện tổng
+│   ├── generate_v1_extras.py         # Sinh eda_stats.json, pca_sample.parquet
+│   └── fetch_posters.py              # Lấy URL poster phim từ TMDB API
+├── data/                             # Dataset MovieLens 1M (raw & processed)
+├── models/
+│   └── artifacts/                    # Artifacts mô hình đã huấn luyện sẵn (commit kèm repo)
+├── results/                          # Bảng kết quả thực nghiệm (.csv, .json)
+├── tests/                            # Bộ kiểm thử pytest (100+ test)
+├── run_all.ps1                       # Script khởi chạy nhanh Backend + Frontend
+├── requirements.txt
+└── README.md
 ```
 
-## Cài đặt
+## Hướng dẫn cài đặt
 
-Yêu cầu Python 3.11 và Node.js LTS.
+### 1. Yêu cầu hệ thống
+- **Python 3.11** (khuyến nghị quản lý bằng Miniconda/Conda hoặc venv)
+- **Node.js LTS** và **npm**
+- GPU CUDA (tùy chọn, giúp huấn luyện `NCF` nhanh hơn; tự động fallback sang CPU nếu không có GPU)
 
-```bash
+### 2. Chạy nhanh không cần train lại (khuyến nghị trên Windows)
+Repository đã đóng gói và commit sẵn các file mô hình trong `models/artifacts/`, nên team và người dùng chỉ cần cài đặt thư viện (`pip install -r requirements.txt`) và chạy ngay cả Backend (`:8000`) lẫn Frontend (`:3000`) bằng một lệnh trên PowerShell (vượt lỗi chặn script mặc định của Windows):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_all.ps1
+```
+
+Sau khi hai dịch vụ khởi chạy, mở trình duyệt tại **[http://localhost:3000](http://localhost:3000)**.
+
+---
+
+## Cài đặt & Huấn luyện lại từ đầu (tùy chọn)
+
+### Bước 1: Cài thư viện, tải MovieLens 1M và chia tập dữ liệu
+Mở terminal tại thư mục gốc của dự án:
+
+```powershell
 pip install -r requirements.txt
 python -m src.download_data --dataset ml-1m
 python -m src.split
 ```
 
-Chỉ chạy `python -m src.split` một lần để tạo bộ chia dùng chung `data/processed/{train,val,test}.parquet` (70/10/20, seed 42).
+*Lưu ý: Chỉ cần chạy `python -m src.split` một lần để tạo bộ chia dùng chung `data/processed/{train,val,test}.parquet` (70% huấn luyện, 10% kiểm định, 20% kiểm thử, seed 42).*
 
-## Chạy pipeline và kiểm thử
+### Bước 2: Huấn luyện và sinh Model Artifacts (`models/artifacts/`)
+Nếu muốn tự huấn luyện lại toàn bộ mô hình và ghi đè vào `models/artifacts/`, chạy đầy đủ pipeline sau:
 
-Huấn luyện toàn bộ mô hình và xuất artifacts vào `models/v1/`:
-
-```bash
-python -m src.train --out models/v1
-python -m src.generate_v1_extras
+```powershell
+python -m src.tune_mf --out models/artifacts
+python -m src.tune_cluster --out models/artifacts
+python -m src.train --out models/artifacts --mf-config models/artifacts/tuning.json
+python -m src.ncf --train --out models/artifacts --device auto
+python -m src.generate_v1_extras --out models/artifacts
 ```
 
-Các lệnh chạy lẻ cho từng thành phần Mốc 1:
+*(Tùy chọn) Lấy thêm poster phim thật từ TMDB (cần đặt biến môi trường `TMDB_READ_TOKEN` hoặc `TMDB_API_KEY`):*
 
-```bash
-python -m src.tune_mf --out models/v1
-python -m src.train --itemcf-only --out models/v1
-python -m src.rules --out models/v1
-python -m src.ncf --smoke-test
+```powershell
+$env:TMDB_READ_TOKEN="your_tmdb_read_token"
+python -m src.fetch_posters --out models/artifacts
+```
+
+Chạy bộ kiểm thử tự động để xác nhận toàn bộ pipeline:
+
+```powershell
 python -m pytest -q
 ```
 
-Kiểm tra PyTorch / CUDA cho NCF (`--device auto` mặc định dùng CUDA nếu có, ngược lại dùng CPU):
+### Bước 3: Chạy thủ công Backend & Frontend (2 cửa sổ Terminal)
 
-```bash
-python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
-```
-
-## Chạy Demo Local
-
-Khởi động nhanh cả Backend (cổng 8000) và Frontend (cổng 3000) bằng một lệnh trên PowerShell:
+**Terminal 1 — Backend (FastAPI tại thư mục gốc `movieseg/`):**
 
 ```powershell
-.\run_all.ps1
-```
-
-Hoặc chạy riêng từng dịch vụ:
-
-```bash
 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-```bash
+- Kiểm tra trạng thái: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+- API Documentation (Swagger): [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+
+**Terminal 2 — Frontend (Next.js, chạy tại thư mục `ui/`):**
+
+Trên Windows PowerShell, dùng `npm.cmd` để không bị lỗi chính sách `ExecutionPolicy` (`running scripts is disabled`):
+
+```powershell
 cd ui
-npm install
-npm run dev
+npm.cmd install
+npm.cmd run dev
 ```
 
-API docs tại `http://127.0.0.1:8000/docs`, giao diện web tại `http://localhost:3000`.
+*(Nếu chạy trên Command Prompt / Git Bash có thể dùng `npm install` và `npm run dev` bình thường.)*
 
-## Số liệu đánh giá
+Truy cập ứng dụng tại: **[http://localhost:3000](http://localhost:3000)**
 
-Mọi số liệu thí nghiệm đọc trực tiếp từ file kết quả do pipeline sinh ra (`models/v1/metrics.json`, `models/v1/rules_comparison.json`, `models/v1/eda_stats.json`), không chép tay số cố định vào README.
+## Chạy Demo
+
+Giao diện web được chia thành 5 khu vực chức năng (hỗ trợ chuyển đổi **Light / Dark mode** ở góc trên bên phải):
+
+1. **Khám phá dữ liệu**:
+   - Xem tổng quan số lượng đánh giá, người dùng, danh mục phim và độ thưa ma trận.
+   - Quan sát biểu đồ phân phối điểm 1–5 sao, top 8 thể loại, danh sách phim long-tail, tỷ lệ giới tính, chỉ số Hopkins và kiểm định Chi-square.
+2. **Phân khúc khán giả**:
+   - Xem bảng 5 cụm K-Means với số lượng và tỷ lệ người dùng.
+   - Tương tác với biểu đồ phân tán **PCA 2D**: bấm lọc từng cụm và di chuột lên từng điểm để xem thông tin hồ sơ người xem.
+3. **Luật kết hợp**:
+   - Tra cứu luật FP-Growth trên toàn tập hoặc riêng từng cụm khán giả.
+   - Lọc theo mã phim, ngưỡng `Lift` tối thiểu và `Support` tối thiểu.
+4. **Gợi ý phim**:
+   - **Người dùng mới**: Tìm hoặc chọn nhanh các bộ phim yêu thích, chọn mô hình đề xuất và bấm **"Nhận gợi ý phim"** để xem cụm dự đoán, điểm sao, poster TMDB và lý do đề xuất.
+   - **Người dùng hiện có**: Nhập mã người dùng (`1`–`6,040`) hoặc chọn người dùng mẫu (`#1`, `#10`, `#42`, `#100`, `#500`), đổi mô hình (`Cluster-Aware MF`, `Global MF`, `Item-CF`, `NCF`, `Baseline`) và bấm **"Xem thêm 10 phim"** nếu muốn mở rộng danh sách.
+5. **So sánh mô hình**:
+   - Đối chiếu 8 mô hình qua 3 thẻ chỉ số nổi bật (`RMSE thấp nhất`, `NDCG@10 cao nhất`, `Độ bao phủ cao nhất`), 3 biểu đồ cột đồng bộ màu theo mô hình và bảng số liệu `trung bình ± độ lệch chuẩn`.

@@ -1,0 +1,39 @@
+{
+  "global_mf": {
+    "n_factors": 16,
+    "n_epochs": 14,
+    "lr": 0.01,
+    "reg": 0.005,
+    "source": "models/v2/tuning.json (global_mf.final)"
+  },
+  "cluster_aware_mf": {
+    "n_factors": 32,
+    "reg": 0.005,
+    "lr": 0.005,
+    "early_stopping": {
+      "on": "val (per cluster)",
+      "max_epochs": 60,
+      "patience": 3
+    },
+    "fallback": "tuned global_mf of the same seed",
+    "source": "models/v2/tuning.json (cluster_aware_mf.final)"
+  },
+  "cluster_bias_mf": {
+    "n_factors": 16,
+    "reg": 0.005,
+    "lr": 0.01,
+    "lambda_c": 2.0,
+    "n_epochs": 14,
+    "source": "models/v2/tuning.json (cluster_bias_mf.final)"
+  },
+  "cluster_popularity": {
+    "w": 1.0,
+    "source": "models/v2/tuning.json (cluster_popularity.final)"
+  },
+  "clustering": "KMeans k=5 on l1 genre profiles from train, random_state = seed",
+  "model_seeds": [
+    0,
+    1,
+    2
+  ]
+}

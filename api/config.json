@@ -1,4 +1,4 @@
 {
-  "model_dir": "models/v2",
-  "artifacts_version": "v2"
+  "model_dir": "models/artifacts",
+  "artifacts_version": "artifacts"
 }

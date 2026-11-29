@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $ConfigPath = Join-Path $Root "api\config.json"
-$ModelDir = "models\v1"
+$ModelDir = "models\artifacts"
 if (Test-Path $ConfigPath) {
     $Cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
     if ($Cfg.model_dir) { $ModelDir = $Cfg.model_dir }

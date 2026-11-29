@@ -5,12 +5,15 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ErrorBar,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { BrandLogo } from "@/components/BrandLogo";
+import { MoviePoster, parseMovieTitle, splitGenres } from "@/components/MoviePoster";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
@@ -26,6 +29,7 @@ interface RecommendationItem {
   genres: string;
   predicted_rating?: number;
   reason?: string;
+  poster_url?: string;
 }
 
 interface UserClusterData {
@@ -124,21 +128,73 @@ interface MetricsSchema {
 }
 
 const CLUSTER_COLORS: Record<number, string> = {
-  0: "#f97316",
-  1: "#8b5cf6",
-  2: "#0284c7",
-  3: "#059669",
-  4: "#db2777",
+  0: "#d97706",
+  1: "#0284c7",
+  2: "#059669",
+  3: "#dc2626",
+  4: "#7c3aed",
+};
+
+const RATING_BAR_COLORS: Record<number, string> = {
+  1: "#ef4444",
+  2: "#f97316",
+  3: "#eab308",
+  4: "#3b82f6",
+  5: "#10b981",
+};
+
+const GENRE_BAR_COLORS = [
+  "#2563eb",
+  "#0891b2",
+  "#0d9488",
+  "#16a34a",
+  "#d97706",
+  "#ea580c",
+  "#e11d48",
+  "#7c3aed",
+];
+
+const MODEL_COLORS: Record<string, string> = {
+  baseline: "#64748b",
+  most_popular: "#0284c7",
+  itemcf: "#0891b2",
+  global_mf: "#2563eb",
+  cluster_aware_mf: "#059669",
+  cluster_bias_mf: "#0d9488",
+  cluster_popularity: "#d97706",
+  ncf: "#e11d48",
 };
 
 function getClusterLabel(clusterId: number, topGenres?: string): string {
   if (!topGenres) return `Nhóm sở thích #${clusterId}`;
-  const names = topGenres
+  const parts = topGenres
     .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const firstPctMatch = parts[0]?.match(/([\d.]+)%/);
+  const firstPct = firstPctMatch ? parseFloat(firstPctMatch[1]) : 100;
+  const names = parts
     .map((part) => part.replace(/\s*\([^)]*\)/g, "").trim())
     .filter(Boolean)
     .slice(0, 2);
-  return names.length > 0 ? names.join(" / ") : `Nhóm sở thích #${clusterId}`;
+  if (names.length === 0) return `Nhóm sở thích #${clusterId}`;
+  if (firstPct < 20) return `Đa thể loại · ${names.join(", ")}`;
+  return names.join(" / ");
+}
+
+function formatDisplayTitle(rawTitle: string): string {
+  const { cleanTitle, year } = parseMovieTitle(rawTitle);
+  return year ? `${cleanTitle} (${year})` : cleanTitle;
+}
+
+function formatReasonText(rawReason?: string): string {
+  if (!rawReason) return "";
+  return rawReason
+    .replace(/Phù hợp Cụm #(\d+)\s*\((.+)\)$/, (_, cid: string, inner: string) => {
+      const cleaned = inner.replace(/\(([\d.]+%)\)/g, "$1");
+      return `Phù hợp Cụm #${cid} · ${cleaned}`;
+    })
+    .replace(/\(\s*lift\s+([\d.]+)\s*\)/gi, "· Lift $1×");
 }
 
 const MODEL_DISPLAY_NAMES: Record<string, string> = {
@@ -170,11 +226,44 @@ const QUICK_MOVIES: MovieItem[] = [
 function formatNumber(val: number | undefined | null): string {
   if (val === undefined || val === null || isNaN(val)) return "0";
   const parts = val.toString().split(".");
-  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return parts.join(",");
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return parts.join(".");
+}
+
+function getRatingColor(rating: number, dark: boolean): string {
+  if (rating >= 4.5) return dark ? "#34d399" : "#15803d";
+  if (rating >= 4.0) return dark ? "#38bdf8" : "#0284c7";
+  if (rating >= 3.0) return dark ? "#fbbf24" : "#d97706";
+  return dark ? "#f87171" : "#dc2626";
+}
+
+function SunIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+    </svg>
+  );
+}
+
+function StarIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+      <path d="M12 2.75l2.85 5.77 6.37.93-4.61 4.49 1.09 6.35L12 17.29l-5.7 3 1.09-6.35-4.61-4.49 6.37-.93L12 2.75Z" />
+    </svg>
+  );
 }
 
 export default function Home() {
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [activeTab, setActiveTab] = useState<"eda" | "clusters" | "rules" | "recommend" | "metrics">("eda");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
 
@@ -198,12 +287,16 @@ export default function Home() {
   const [searchResults, setSearchResults] = useState<MovieItem[]>([]);
   const [searching, setSearching] = useState<boolean>(false);
   const [selectedMovies, setSelectedMovies] = useState<MovieItem[]>([QUICK_MOVIES[0], QUICK_MOVIES[2]]);
+  const [coldStartModel, setColdStartModel] = useState<string>("cluster");
+  const [coldStartK, setColdStartK] = useState<number>(10);
   const [coldStartResult, setColdStartResult] = useState<{
     predicted_cluster: number;
     cluster_description: string;
+    model?: string;
     recommendations: RecommendationItem[];
   } | null>(null);
   const [loadingColdStart, setLoadingColdStart] = useState<boolean>(false);
+  const [loadingMoreColdStart, setLoadingMoreColdStart] = useState<boolean>(false);
 
   const [sampleUserId, setSampleUserId] = useState<number>(1);
   const [selectedModel, setSelectedModel] = useState<string>("cluster");
@@ -211,9 +304,27 @@ export default function Home() {
   const [sampleCluster, setSampleCluster] = useState<UserClusterData | null>(null);
   const [sampleRecs, setSampleRecs] = useState<RecommendationItem[]>([]);
   const [loadingSample, setLoadingSample] = useState<boolean>(false);
+  const [loadingMoreSample, setLoadingMoreSample] = useState<boolean>(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
 
   const [metricsData, setMetricsData] = useState<MetricsSchema | null>(null);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("movieseg-theme");
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const initial: "light" | "dark" = saved === "dark" || (!saved && prefersDark) ? "dark" : "light";
+    setTheme(initial);
+    document.documentElement.classList.toggle("dark", initial === "dark");
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", next === "dark");
+      window.localStorage.setItem("movieseg-theme", next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     fetch(`${API_BASE}/health`)
@@ -223,7 +334,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "eda" && !edaData) {
+    if ((activeTab === "eda" || activeTab === "clusters") && !edaData) {
       setLoadingEda(true);
       fetch(`${API_BASE}/stats/eda`)
         .then((res) => (res.ok ? res.json() : null))
@@ -317,36 +428,48 @@ export default function Home() {
     });
   };
 
-  const handleSubmitColdStart = async () => {
+  const handleSubmitColdStart = async (nextK = 10, isLoadMore = false) => {
     if (selectedMovies.length === 0) return;
-    setLoadingColdStart(true);
+    if (isLoadMore) {
+      setLoadingMoreColdStart(true);
+    } else {
+      setLoadingColdStart(true);
+    }
     try {
       const res = await fetch(`${API_BASE}/recommend/cold-start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           favorite_movie_ids: selectedMovies.map((m) => m.movie_id),
-          k: 10,
+          k: nextK,
+          model: coldStartModel,
         }),
       });
       if (res.ok) {
         const data = await res.json();
+        setColdStartK(nextK);
         setColdStartResult(data);
       }
     } catch {
     } finally {
       setLoadingColdStart(false);
+      setLoadingMoreColdStart(false);
     }
   };
 
-  const handleInspectSampleUser = async (uid: number) => {
+  const handleInspectSampleUser = async (uid: number, overrideK?: number, isLoadMore = false) => {
+    const requestK = overrideK ?? topK;
     setSampleUserId(uid);
-    setLoadingSample(true);
+    if (isLoadMore) {
+      setLoadingMoreSample(true);
+    } else {
+      setLoadingSample(true);
+    }
     setSampleError(null);
     try {
       const [clusterRes, recRes] = await Promise.all([
         fetch(`${API_BASE}/users/${uid}/cluster`),
-        fetch(`${API_BASE}/users/${uid}/recommendations?k=${topK}&model=${selectedModel}`),
+        fetch(`${API_BASE}/users/${uid}/recommendations?k=${requestK}&model=${selectedModel}`),
       ]);
       if (clusterRes.ok) {
         const cData = await clusterRes.json();
@@ -354,6 +477,7 @@ export default function Home() {
       }
       if (recRes.ok) {
         const rData = await recRes.json();
+        setTopK(requestK);
         setSampleRecs(rData.recommendations || []);
       } else {
         const err = await recRes.json().catch(() => null);
@@ -361,9 +485,10 @@ export default function Home() {
         setSampleError(err?.detail || `Không thể tải gợi ý cho mô hình '${selectedModel}'`);
       }
     } catch {
-      setSampleError("Không thể kết nối đến backend API.");
+      setSampleError("Không thể kết nối đến backend API");
     } finally {
       setLoadingSample(false);
+      setLoadingMoreSample(false);
     }
   };
 
@@ -401,216 +526,392 @@ export default function Home() {
       coveragePct: Number(((m.coverage?.mean ?? 0) * 100).toFixed(2)),
       coverageStdPct: Number(((m.coverage?.std ?? 0) * 100).toFixed(2)),
       diversity: Number((m.diversity?.mean ?? 0).toFixed(3)),
+      diversityStd: Number((m.diversity?.std ?? 0).toFixed(3)),
       novelty: Number((m.novelty?.mean ?? 0).toFixed(2)),
+      noveltyStd: Number((m.novelty?.std ?? 0).toFixed(2)),
     }));
   }, [metricsData]);
 
+  const metricsWinners = useMemo(() => {
+    if (metricsRows.length === 0) return null;
+    const bestRmse = [...metricsRows].filter((r) => r.rmse > 0).sort((a, b) => a.rmse - b.rmse)[0];
+    const bestNdcg = [...metricsRows].sort((a, b) => b.ndcg10 - a.ndcg10)[0];
+    const bestCov = [...metricsRows].sort((a, b) => b.coveragePct - a.coveragePct)[0];
+    return { bestRmse, bestNdcg, bestCov };
+  }, [metricsRows]);
+
+  const ratingChartData = useMemo(() => {
+    const raw = edaData?.rating_distribution || [
+      { stars: 1, count: 38488, percentage: 5.5 },
+      { stars: 2, count: 75266, percentage: 10.76 },
+      { stars: 3, count: 182837, percentage: 26.15 },
+      { stars: 4, count: 244280, percentage: 34.93 },
+      { stars: 5, count: 158417, percentage: 22.65 },
+    ];
+    return [...raw]
+      .sort((a, b) => a.stars - b.stars)
+      .map((r) => ({ label: `${r.stars} sao`, stars: r.stars, count: r.count, percentage: r.percentage }));
+  }, [edaData]);
+
+  const topGenresChartData = useMemo(() => {
+    return (edaData?.top_genres || [
+      { genre: "Comedy", count: 250000 },
+      { genre: "Drama", count: 240000 },
+      { genre: "Action", count: 180000 },
+    ]).slice(0, 8);
+  }, [edaData]);
+
   const pcaBounds = useMemo(() => {
-    if (!clustersSummary?.pca_sample_points || clustersSummary.pca_sample_points.length === 0) {
-      return { minX: -0.4, maxX: 0.6, minY: -0.4, maxY: 0.4 };
+    if (!clustersSummary || clustersSummary.pca_sample_points.length === 0) {
+      return { minX: -1, maxX: 1, minY: -1, maxY: 1 };
     }
-    const xs = clustersSummary.pca_sample_points.map((p) => p.pca_x);
-    const ys = clustersSummary.pca_sample_points.map((p) => p.pca_y);
-    return {
-      minX: Math.min(...xs) - 0.05,
-      maxX: Math.max(...xs) + 0.05,
-      minY: Math.min(...ys) - 0.05,
-      maxY: Math.max(...ys) + 0.05,
-    };
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity;
+    for (const pt of clustersSummary.pca_sample_points) {
+      if (pt.pca_x < minX) minX = pt.pca_x;
+      if (pt.pca_x > maxX) maxX = pt.pca_x;
+      if (pt.pca_y < minY) minY = pt.pca_y;
+      if (pt.pca_y > maxY) maxY = pt.pca_y;
+    }
+    const padX = (maxX - minX) * 0.08 || 0.1;
+    const padY = (maxY - minY) * 0.08 || 0.1;
+    return { minX: minX - padX, maxX: maxX + padX, minY: minY - padY, maxY: maxY + padY };
   }, [clustersSummary]);
 
+  const isDark = theme === "dark";
+  const accentColor = isDark ? "#60a5fa" : "#2563eb";
+  const gridStroke = isDark ? "rgba(241,245,249,0.08)" : "rgba(15,23,42,0.08)";
+  const axisTickColor = isDark ? "#94a3b8" : "#64748b";
+  const errorStroke = isDark ? "#f1f5f9" : "#111827";
+  const tooltipStyle = {
+    backgroundColor: isDark ? "#161920" : "#ffffff",
+    border: `1px solid ${isDark ? "rgba(241,245,249,0.16)" : "rgba(15,23,42,0.12)"}`,
+    borderRadius: "8px",
+    fontSize: "12px",
+    color: isDark ? "#f1f5f9" : "#111827",
+  };
+
+  const tabs: Array<{ id: "eda" | "clusters" | "rules" | "recommend" | "metrics"; label: string }> = [
+    { id: "eda", label: "Khám phá dữ liệu" },
+    { id: "clusters", label: "Phân khúc khán giả" },
+    { id: "rules", label: "Luật kết hợp" },
+    { id: "recommend", label: "Gợi ý phim" },
+    { id: "metrics", label: "So sánh mô hình" },
+  ];
+
+  const primaryBtnClass =
+    "h-9 px-4 rounded-[8px] text-[13px] font-medium transition-colors duration-150 active:scale-[0.98] disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 bg-[var(--text-primary)] text-[var(--bg)] hover:opacity-90";
+  const secondaryBtnClass =
+    "h-9 px-3 rounded-[8px] text-[13px] font-medium transition-colors duration-150 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40 bg-[var(--surface)] text-[var(--text-secondary)] border border-[var(--border)] hover:bg-[var(--raised)] hover:text-[var(--text-primary)]";
+  const inputClass =
+    "w-full h-9 px-3 text-[13px] rounded-[8px] border border-[var(--border)] bg-[var(--bg)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors duration-150";
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="max-w-5xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">Hệ thống gợi ý phim MovieLens</h1>
-            <p className="text-xs text-slate-500">Phân tích phân khúc khán giả, luật kết hợp và phân rã ma trận Matrix Factorization</p>
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text-primary)]">
+      {/* Quiet 56px Top Bar */}
+      <header className="sticky top-0 z-30 h-14 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
+        <div className="max-w-[1320px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <BrandLogo className="w-7 h-7 text-[var(--text-primary)]" />
+            <span className="text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
+              MovieSeg
+            </span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Trạng thái backend:</span>
-            {apiOnline === null ? (
-              <span className="px-2 py-0.5 text-xs rounded bg-slate-100 text-slate-600 border border-slate-300">Đang kiểm tra</span>
-            ) : apiOnline ? (
-              <span className="px-2 py-0.5 text-xs rounded bg-emerald-50 text-emerald-700 border border-emerald-300">API Trực tuyến (:8000)</span>
-            ) : (
-              <span className="px-2 py-0.5 text-xs rounded bg-rose-50 text-rose-700 border border-rose-300">API Ngoại tuyến</span>
-            )}
+
+          <nav className="hidden md:flex items-center gap-1 h-full" aria-label="Điều hướng chính">
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative h-full px-3.5 text-[13px] font-medium transition-colors duration-150 focus:outline-none ${
+                    isActive
+                      ? "text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {tab.label}
+                  {isActive && (
+                    <span className="absolute bottom-0 inset-x-3 h-[2px] bg-[var(--accent)]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-1.5 text-[12px] font-mono text-[var(--text-muted)]">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  apiOnline === true
+                    ? "bg-[var(--positive)]"
+                    : apiOnline === false
+                    ? "bg-[var(--negative)]"
+                    : "bg-[var(--text-muted)]"
+                }`}
+              />
+              <span>{apiOnline === true ? "Online" : apiOnline === false ? "Offline" : "..."}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+              title={isDark ? "Giao diện sáng" : "Giao diện tối"}
+              className="w-8 h-8 rounded-[8px] flex items-center justify-center border border-[var(--border)] bg-[var(--raised)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/40"
+            >
+              {isDark ? <SunIcon /> : <MoonIcon />}
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 py-6">
-        <div className="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-xl mb-6">
-          <button
-            onClick={() => setActiveTab("eda")}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              activeTab === "eda" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            1. Khám phá dữ liệu EDA
-          </button>
-          <button
-            onClick={() => setActiveTab("clusters")}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              activeTab === "clusters" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            2. Phân khúc khán giả
-          </button>
-          <button
-            onClick={() => setActiveTab("rules")}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              activeTab === "rules" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            3. Luật kết hợp
-          </button>
-          <button
-            onClick={() => setActiveTab("recommend")}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              activeTab === "recommend" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            4. Gợi ý phim
-          </button>
-          <button
-            onClick={() => setActiveTab("metrics")}
-            className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              activeTab === "metrics" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            5. So sánh mô hình
-          </button>
+      {/* Mobile Nav */}
+      <div className="md:hidden border-b border-[var(--border)] bg-[var(--surface)] overflow-x-auto">
+        <div className="flex items-center gap-1 px-4 py-2 min-w-max">
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-8 px-3 rounded-[8px] text-[13px] font-medium transition-colors duration-150 ${
+                  isActive
+                    ? "bg-[var(--raised)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
+      </div>
 
+      <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* TAB 1: EDA */}
         {activeTab === "eda" && (
           <div className="space-y-6">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-                <span className="text-[11px] text-slate-500 uppercase tracking-wider block">Lượt đánh giá</span>
-                <span className="text-xl font-bold text-slate-900">
-                  {edaData?.summary.total_ratings_train ? formatNumber(edaData.summary.total_ratings_train) : "699.288"}
+            <div>
+              <h1 className="text-[24px] font-medium tracking-tight text-[var(--text-primary)]">
+                Khám phá dữ liệu MovieLens 1M
+              </h1>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1">
+                Phân phối đánh giá, cơ cấu thể loại, hiện tượng long-tail và kiểm định nhân khẩu học trên tập huấn luyện
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                <span className="text-[13px] text-[var(--text-secondary)] block">Lượt đánh giá huấn luyện</span>
+                <span className="text-[28px] font-medium leading-none font-mono tabular-nums text-[var(--text-primary)] mt-2 block">
+                  {edaData?.summary.total_ratings_train ? formatNumber(edaData.summary.total_ratings_train) : "699,288"}
                 </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Tập huấn luyện, toàn bộ 1.000.209</span>
+                <span className="text-[12px] tabular-nums text-[var(--text-muted)] block mt-2">
+                  Trên tổng 1,000,209 lượt
+                </span>
               </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-                <span className="text-[11px] text-slate-500 uppercase tracking-wider block">Người dùng</span>
-                <span className="text-xl font-bold text-slate-900">
-                  {edaData?.summary.total_users ? formatNumber(edaData.summary.total_users) : "6.040"}
+
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                <span className="text-[13px] text-[var(--text-secondary)] block">Người dùng</span>
+                <span className="text-[28px] font-medium leading-none font-mono tabular-nums text-[var(--text-primary)] mt-2 block">
+                  {edaData?.summary.total_users ? formatNumber(edaData.summary.total_users) : "6,040"}
                 </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Tập tin users.dat</span>
+                <span className="text-[12px] text-[var(--text-muted)] block mt-2">
+                  Hồ sơ MovieLens 1M
+                </span>
               </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-                <span className="text-[11px] text-slate-500 uppercase tracking-wider block">Số lượng phim</span>
-                <span className="text-xl font-bold text-slate-900">
-                  {edaData?.summary.total_movies ? formatNumber(edaData.summary.total_movies) : "3.883"}
+
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                <span className="text-[13px] text-[var(--text-secondary)] block">Danh mục phim</span>
+                <span className="text-[28px] font-medium leading-none font-mono tabular-nums text-[var(--text-primary)] mt-2 block">
+                  {edaData?.summary.total_movies ? formatNumber(edaData.summary.total_movies) : "3,883"}
                 </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Tập tin movies.dat</span>
+                <span className="text-[12px] tabular-nums text-[var(--text-muted)] block mt-2">
+                  Gồm 18 thể loại
+                </span>
               </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-                <span className="text-[11px] text-slate-500 uppercase tracking-wider block">Độ thưa ma trận</span>
-                <span className="text-xl font-bold text-slate-900">
-                  {edaData?.summary.sparsity_pct ? `${edaData.summary.sparsity_pct}%` : "97.02%"}
+
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                <span className="text-[13px] text-[var(--text-secondary)] block">Độ thưa ma trận</span>
+                <span className="text-[28px] font-medium leading-none font-mono tabular-nums text-[var(--accent)] mt-2 block">
+                  {edaData?.summary.sparsity_pct !== undefined ? `${edaData.summary.sparsity_pct.toFixed(2)}%` : "97.02%"}
                 </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  Tỷ lệ phần tử có giá trị: {edaData?.summary.sparsity_pct ? `${(100 - edaData.summary.sparsity_pct).toFixed(2)}%` : "2.98%"}
+                <span className="text-[12px] tabular-nums text-[var(--text-muted)] block mt-2">
+                  Mật độ {edaData?.summary.sparsity_pct !== undefined ? `${(100 - edaData.summary.sparsity_pct).toFixed(2)}%` : "2.98%"}
                 </span>
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex justify-between items-center">
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Phân phối điểm đánh giá từ 1 đến 5 sao</h2>
-                {loadingEda && <span className="text-[11px] text-slate-400">Đang tải dữ liệu...</span>}
-              </div>
-              <div className="space-y-2 text-xs">
-                {(edaData?.rating_distribution || [
-                  { stars: 4, count: 244280, percentage: 34.93 },
-                  { stars: 3, count: 182837, percentage: 26.15 },
-                  { stars: 5, count: 158417, percentage: 22.65 },
-                  { stars: 2, count: 75266, percentage: 10.76 },
-                  { stars: 1, count: 38488, percentage: 5.50 },
-                ]).map((r) => (
-                  <div key={r.stars}>
-                    <div className="flex justify-between mb-1">
-                      <span className="font-medium text-slate-700">
-                        Đánh giá {r.stars} sao {r.stars === 4 ? "- Chiếm tỷ trọng cao nhất" : ""}
-                      </span>
-                      <span className="text-slate-500">{formatNumber(r.count)} lượt ({r.percentage}%)</span>
-                    </div>
-                    <div className="w-full bg-slate-100 rounded-full h-2">
-                      <div
-                        className={`h-2 rounded-full ${
-                          r.stars >= 4 ? "bg-indigo-600" : r.stars === 3 ? "bg-indigo-400" : "bg-slate-300"
-                        }`}
-                        style={{ width: `${r.percentage}%` }}
-                      />
-                    </div>
+            {/* Asymmetric 7:5 row: Primary Chart + Ranked Long-tail list */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+                <div className="flex justify-between items-baseline">
+                  <div>
+                    <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Phân phối điểm đánh giá</h2>
+                    <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+                      Phân bổ theo thang 1 đến 5 sao trên tập huấn luyện
+                    </p>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Hiện tượng Long-tail</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Một nhóm nhỏ các phim phổ biến chiếm phần lớn lượt đánh giá trong hệ thống. Dưới đây là các tác phẩm có số lượng tương tác cao nhất trên tập huấn luyện:
-                </p>
-                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                  {(edaData?.long_tail_top || [
-                    { movie_id: 2858, title: "American Beauty (1999)", rating_count: 2400 },
-                    { movie_id: 260, title: "Star Wars: Episode IV (1977)", rating_count: 2100 },
-                    { movie_id: 1196, title: "Star Wars: Episode V (1980)", rating_count: 2050 },
-                  ]).map((m, idx) => (
-                    <div key={m.movie_id} className="p-2 bg-slate-50 rounded border border-slate-100 text-xs flex justify-between items-center">
-                      <span className="font-medium text-slate-800 truncate max-w-[240px]">
-                        #{idx + 1} {m.title}
-                      </span>
-                      <span className="text-[11px] font-semibold text-indigo-600 whitespace-nowrap ml-2">
-                        {formatNumber(m.rating_count)} lượt
-                      </span>
-                    </div>
-                  ))}
+                  {loadingEda && <span className="text-[12px] text-[var(--text-muted)]">Đang tải...</span>}
+                </div>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={ratingChartData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                      <XAxis dataKey="label" tick={{ fontSize: 12, fill: axisTickColor }} axisLine={false} tickLine={false} />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: axisTickColor }}
+                        tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(value) => [`${formatNumber(Number(value ?? 0))} lượt`, "Số đánh giá"]}
+                      />
+                      <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                        {ratingChartData.map((entry) => (
+                          <Cell
+                            key={entry.stars}
+                            fill={RATING_BAR_COLORS[entry.stars] || accentColor}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Thể loại và nhân khẩu học</h3>
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between border-b border-slate-100 pb-1">
-                    <span className="text-slate-600">Giới tính:</span>
-                    <span className="font-semibold text-slate-900">
-                      Nam {edaData?.demographics.gender_pct.M || 71.7}% / Nữ {edaData?.demographics.gender_pct.F || 28.3}%
+              <div className="lg:col-span-5 bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                <div>
+                  <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Hiện tượng Long-tail</h2>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+                    Các phim có lượng đánh giá cao nhất tập huấn luyện
+                  </p>
+                </div>
+                <div className="divide-y divide-[var(--border)] max-h-64 overflow-y-auto pr-1">
+                  {(edaData?.long_tail_top || []).map((m, idx) => {
+                    const parsed = parseMovieTitle(m.title);
+                    return (
+                      <div key={m.movie_id} className="h-9 flex justify-between items-center text-[13px] gap-3">
+                        <span className="text-[var(--text-primary)] truncate">
+                          <span className="inline-block w-6 font-mono tabular-nums text-[12px] text-[var(--text-muted)]">
+                            {idx + 1}.
+                          </span>
+                          {parsed.cleanTitle}
+                          {parsed.year && (
+                            <span className="font-mono text-[12px] text-[var(--text-muted)] ml-1.5">
+                              {parsed.year}
+                            </span>
+                          )}
+                        </span>
+                        <span className="tabular-nums text-[12px] text-[var(--text-secondary)] shrink-0">
+                          <span className="font-mono">{formatNumber(m.rating_count)}</span> lượt
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Second 7:5 row: Top Genres + Demographics */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+                <div>
+                  <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Top thể loại theo lượt tương tác</h2>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+                    8 thể loại xuất hiện nhiều nhất trong lịch sử đánh giá
+                  </p>
+                </div>
+                <div className="h-60 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={topGenresChartData} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} horizontal={false} />
+                      <XAxis
+                        type="number"
+                        tick={{ fontSize: 11, fill: axisTickColor }}
+                        tickFormatter={(v) => `${Math.round(v / 1000)}k`}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="genre"
+                        tick={{ fontSize: 12, fill: axisTickColor }}
+                        width={76}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(value) => [`${formatNumber(Number(value ?? 0))} lượt`, "Tương tác"]}
+                      />
+                      <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                        {topGenresChartData.map((entry, idx) => (
+                          <Cell key={entry.genre} fill={GENRE_BAR_COLORS[idx % GENRE_BAR_COLORS.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+                <div>
+                  <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Nhân khẩu học và kiểm định</h2>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+                    Cơ cấu giới tính, tính phân cụm Hopkins và Chi-square
+                  </p>
+                </div>
+
+                <div className="space-y-2 text-[13px]">
+                  <div className="flex justify-between">
+                    <span className="text-[var(--text-secondary)]">Tỷ lệ giới tính</span>
+                    <span className="tabular-nums text-[var(--text-primary)]">
+                      Nam <span className="font-mono">{(edaData?.demographics.gender_pct.M ?? 71.7).toFixed(2)}%</span> · Nữ{" "}
+                      <span className="font-mono">{(edaData?.demographics.gender_pct.F ?? 28.3).toFixed(2)}%</span>
                     </span>
                   </div>
-                  <div className="flex justify-between border-b border-slate-100 pb-1">
-                    <span className="text-slate-600">Hệ số Hopkins:</span>
-                    <span className="font-bold text-indigo-600">H = {edaData?.demographics.hopkins_statistic || 0.73} - Dữ liệu có cấu trúc phân cụm rõ nét</span>
-                  </div>
-                  <div className="pt-1">
-                    <span className="text-slate-600 block mb-1 font-medium">Các thể loại có số lượt tương tác cao nhất:</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(edaData?.top_genres || [
-                        { genre: "Comedy", count: 250000 },
-                        { genre: "Drama", count: 240000 },
-                        { genre: "Action", count: 180000 },
-                      ]).slice(0, 7).map((g) => (
-                        <span key={g.genre} className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] border border-slate-200">
-                          {g.genre} ({formatNumber(g.count)})
-                        </span>
-                      ))}
-                    </div>
+                  <div className="w-full h-2.5 rounded-[4px] bg-[#ec4899] overflow-hidden">
+                    <div
+                      className="h-full bg-[#2563eb]"
+                      style={{ width: `${edaData?.demographics.gender_pct.M ?? 71.7}%` }}
+                    />
                   </div>
                 </div>
 
-                <div className="p-3 bg-indigo-50/50 rounded-lg border border-indigo-100 text-xs space-y-1">
-                  <span className="font-semibold text-indigo-900 block">Kiểm định tính độc lập Chi-square:</span>
-                  <div>- Biến giới tính: Chi2 = 401.10, p-value &lt; 10^-80</div>
-                  <div>- Biến độ tuổi: Chi2 = 235.82, p-value &lt; 10^-35</div>
-                  <div>- Biến nghề nghiệp: Chi2 = 406.72, p-value &lt; 10^-40</div>
+                <div className="flex justify-between items-center py-2.5 border-y border-[var(--border)] text-[13px]">
+                  <span className="text-[var(--text-secondary)]">Chỉ số Hopkins</span>
+                  <span className="font-mono tabular-nums font-medium text-[var(--accent)]">
+                    H ={" "}
+                    {typeof edaData?.demographics.hopkins_statistic === "number"
+                      ? edaData.demographics.hopkins_statistic.toFixed(4)
+                      : "—"}
+                  </span>
+                </div>
+
+                <div className="space-y-2 text-[13px]">
+                  <span className="text-[var(--text-secondary)] block">Kiểm định Chi-square theo nhân khẩu học</span>
+                  <div className="space-y-1.5">
+                    {(edaData?.demographics.chi_square_summary || []).map((row) => (
+                      <div
+                        key={row.attribute}
+                        className="flex justify-between items-center py-1.5 px-3 rounded-[8px] bg-[var(--raised)] text-[12px]"
+                      >
+                        <span className="text-[var(--text-primary)]">{row.attribute}</span>
+                        <span className="font-mono tabular-nums text-[var(--text-secondary)]">
+                          Chi2 = {row.chi2} · p = {row.p_value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -620,29 +921,33 @@ export default function Home() {
         {/* TAB 2: CLUSTERS */}
         {activeTab === "clusters" && (
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">5 phân khúc khán giả đặc trưng</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Vector sở thích thể loại được chuẩn hóa L1 trên tập huấn luyện và phân cụm bằng thuật toán K-Means.
-                  </p>
-                </div>
-                {loadingClusters && <span className="text-[11px] text-slate-400">Đang tải phân cụm...</span>}
+            <div>
+              <h1 className="text-[24px] font-medium tracking-tight text-[var(--text-primary)]">
+                Phân khúc khán giả K-Means
+              </h1>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1">
+                5 phân khúc rút ra từ vector sở thích thể loại chuẩn hóa L1 trên tập huấn luyện
+              </p>
+            </div>
+
+            <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+              <div className="flex justify-between items-baseline">
+                <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Bảng tổng hợp 5 cụm</h2>
+                {loadingClusters && <span className="text-[12px] text-[var(--text-muted)]">Đang tải...</span>}
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <table className="w-full text-[13px] text-left">
+                  <thead className="text-[var(--text-muted)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold">Mã cụm</th>
-                      <th className="py-2.5 px-3 font-semibold">Phân khúc</th>
-                      <th className="py-2.5 px-3 font-semibold">Thể loại đặc trưng</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Số người dùng</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Tỷ lệ</th>
+                      <th className="py-2.5 px-3 font-medium">Mã cụm</th>
+                      <th className="py-2.5 px-3 font-medium">Phân khúc</th>
+                      <th className="py-2.5 px-3 font-medium">Thể loại đặc trưng</th>
+                      <th className="py-2.5 px-3 font-medium text-right">Số người dùng</th>
+                      <th className="py-2.5 px-3 font-medium text-right">Tỷ lệ (%)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {(clustersSummary?.clusters || [
                       { cluster_id: 0, user_count: 1299, percentage: 21.51, top_genres: "Action (20.8%), Sci-Fi (14.0%), Thriller (11.3%)" },
                       { cluster_id: 1, user_count: 2534, percentage: 41.95, top_genres: "Drama (16.8%), Comedy (16.5%), Action (11.3%)" },
@@ -651,23 +956,36 @@ export default function Home() {
                       { cluster_id: 4, user_count: 105, percentage: 1.74, top_genres: "Horror (33.8%), Thriller (11.9%), Comedy (10.4%)" },
                     ]).map((c) => {
                       const isHighlighted = selectedClusterHighlight === null || selectedClusterHighlight === c.cluster_id;
+                      const isSelected = selectedClusterHighlight === c.cluster_id;
                       return (
                         <tr
                           key={c.cluster_id}
                           onClick={() => setSelectedClusterHighlight((prev) => (prev === c.cluster_id ? null : c.cluster_id))}
-                          className={`cursor-pointer transition-colors ${
-                            isHighlighted ? "hover:bg-slate-50/80" : "opacity-40"
-                          } ${selectedClusterHighlight === c.cluster_id ? "bg-indigo-50/40" : ""}`}
+                          className={`cursor-pointer transition-colors duration-150 ${
+                            isSelected ? "bg-[var(--raised)]" : "hover:bg-[var(--raised)]/60"
+                          } ${isHighlighted ? "" : "opacity-40"}`}
                         >
-                          <td className="py-2.5 px-3 font-bold" style={{ color: CLUSTER_COLORS[c.cluster_id] || "#4f46e5" }}>
-                            Cụm #{c.cluster_id}
+                          <td className="py-2.5 px-3 font-medium whitespace-nowrap">
+                            <span className="inline-flex items-center gap-2">
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: CLUSTER_COLORS[c.cluster_id] || accentColor }}
+                              />
+                              <span>
+                                Cụm <span className="font-mono">#{c.cluster_id}</span>
+                              </span>
+                            </span>
                           </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-900">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-primary)]">
                             {getClusterLabel(c.cluster_id, c.top_genres)}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600">{c.top_genres}</td>
-                          <td className="py-2.5 px-3 text-right text-slate-900 font-semibold">{formatNumber(c.user_count)} người</td>
-                          <td className="py-2.5 px-3 text-right text-slate-500">{c.percentage}%</td>
+                          <td className="py-2.5 px-3 text-[var(--text-secondary)]">{c.top_genres}</td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-primary)]">
+                            {formatNumber(c.user_count)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                            {c.percentage.toFixed(2)}%
+                          </td>
                         </tr>
                       );
                     })}
@@ -677,24 +995,24 @@ export default function Home() {
             </div>
 
             {/* PCA 2D SCATTER PLOT */}
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-                    Không gian sở thích khán giả qua PCA
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Mẫu {clustersSummary?.pca_sample_points.length || 744} người dùng được chiếu qua hai thành phần chính PC1 và PC2. Chọn nút bên phải để xem riêng từng phân khúc.
+                  <h2 className="text-[15px] font-medium text-[var(--text-primary)]">
+                    Không gian sở thích khán giả qua PCA 2D
+                  </h2>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+                    Mẫu {formatNumber(clustersSummary?.pca_sample_points.length || 744)} người dùng chiếu lên PC1 và PC2. Di chuột vào điểm để xem hồ sơ
                   </p>
                 </div>
-                <div className="flex items-center gap-1 shrink-0 flex-wrap">
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                   <button
                     type="button"
                     onClick={() => setSelectedClusterHighlight(null)}
-                    className={`px-2 py-1 text-[11px] rounded font-medium border ${
+                    className={`h-8 px-2.5 text-[12px] rounded-[6px] font-medium border transition-colors duration-150 ${
                       selectedClusterHighlight === null
-                        ? "bg-slate-900 text-white border-slate-900"
-                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                        ? "bg-[var(--text-primary)] text-[var(--bg)] border-transparent"
+                        : "bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
                     }`}
                   >
                     Tất cả
@@ -704,44 +1022,40 @@ export default function Home() {
                       key={cid}
                       type="button"
                       onClick={() => setSelectedClusterHighlight((prev) => (prev === cid ? null : cid))}
-                      className={`px-2 py-1 text-[11px] rounded font-medium border transition-colors ${
+                      className={`h-8 px-2.5 text-[12px] rounded-[6px] font-medium border transition-colors duration-150 inline-flex items-center gap-1.5 ${
                         selectedClusterHighlight === cid
-                          ? "text-white"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                          ? "bg-[var(--raised)] text-[var(--text-primary)] border-[var(--border-strong)]"
+                          : "bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
                       }`}
-                      style={
-                        selectedClusterHighlight === cid
-                          ? { backgroundColor: CLUSTER_COLORS[cid], borderColor: CLUSTER_COLORS[cid] }
-                          : {}
-                      }
                     >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: CLUSTER_COLORS[cid] }} />
                       Cụm {cid}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Interactive SVG Scatter Plot */}
-              <div className="relative border border-slate-200 rounded-lg p-2 bg-slate-50/50">
-                <svg
-                  viewBox="0 0 680 340"
-                  className="w-full h-72 sm:h-80 select-none overflow-visible"
-                >
-                  {/* Grid Lines */}
-                  <line x1="40" y1="20" x2="40" y2="300" stroke="#cbd5e1" strokeDasharray="3 3" />
-                  <line x1="40" y1="300" x2="660" y2="300" stroke="#cbd5e1" strokeDasharray="3 3" />
-                  <line x1="40" y1="160" x2="660" y2="160" stroke="#e2e8f0" strokeDasharray="2 2" />
-                  <line x1="350" y1="20" x2="350" y2="300" stroke="#e2e8f0" strokeDasharray="2 2" />
+              <div className="relative border border-[var(--border)] rounded-[8px] p-3 bg-[var(--bg)]">
+                <svg viewBox="0 0 680 340" className="w-full h-72 sm:h-80 select-none overflow-visible">
+                  <line x1="40" y1="20" x2="40" y2="300" stroke={gridStroke} strokeDasharray="3 3" />
+                  <line x1="40" y1="300" x2="660" y2="300" stroke={gridStroke} strokeDasharray="3 3" />
+                  <line x1="40" y1="160" x2="660" y2="160" stroke={gridStroke} strokeDasharray="2 2" />
+                  <line x1="350" y1="20" x2="350" y2="300" stroke={gridStroke} strokeDasharray="2 2" />
 
-                  {/* Axis Labels */}
-                  <text x="350" y="325" textAnchor="middle" className="text-[11px] fill-slate-500 font-medium">
-                    Thành phần chính 1 (PC1)
+                  <text x="350" y="325" textAnchor="middle" fill={axisTickColor} className="text-[11px]">
+                    Trục chính PC1
                   </text>
-                  <text x="15" y="160" textAnchor="middle" transform="rotate(-90 15 160)" className="text-[11px] fill-slate-500 font-medium">
-                    Thành phần chính 2 (PC2)
+                  <text
+                    x="15"
+                    y="160"
+                    textAnchor="middle"
+                    transform="rotate(-90 15 160)"
+                    fill={axisTickColor}
+                    className="text-[11px]"
+                  >
+                    Trục chính PC2
                   </text>
 
-                  {/* Points */}
                   {(clustersSummary?.pca_sample_points || []).map((pt) => {
                     const width = 620;
                     const height = 280;
@@ -763,11 +1077,11 @@ export default function Home() {
                         cx={cx}
                         cy={cy}
                         r={isHovered ? 6 : isDimmed ? 2.5 : 4}
-                        fill={CLUSTER_COLORS[pt.cluster] || "#4f46e5"}
-                        opacity={isDimmed ? 0.2 : isHovered ? 1.0 : 0.75}
-                        stroke={isHovered ? "#0f172a" : "#ffffff"}
-                        strokeWidth={isHovered ? 2 : 0.7}
-                        className="cursor-pointer transition-all"
+                        fill={CLUSTER_COLORS[pt.cluster] || accentColor}
+                        opacity={isDimmed ? 0.18 : isHovered ? 1.0 : 0.78}
+                        stroke={isHovered ? (isDark ? "#ededed" : "#171717") : isDark ? "#141415" : "#ffffff"}
+                        strokeWidth={isHovered ? 1.8 : 0.7}
+                        className="cursor-pointer transition-opacity duration-150"
                         onMouseEnter={() => setHoveredPcaPoint(pt)}
                         onMouseLeave={() => setHoveredPcaPoint(null)}
                       />
@@ -775,59 +1089,60 @@ export default function Home() {
                   })}
                 </svg>
 
-                {/* Point details tooltip card */}
                 {hoveredPcaPoint && (
-                  <div className="absolute top-4 right-4 bg-white/95 backdrop-blur p-3 rounded-lg border border-slate-200 shadow-md text-xs space-y-1 z-10 max-w-xs">
-                    <div className="font-bold text-slate-900 flex justify-between items-center gap-2">
-                      <span>Người dùng #{hoveredPcaPoint.user_id}</span>
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] text-white font-semibold"
-                        style={{ backgroundColor: CLUSTER_COLORS[hoveredPcaPoint.cluster] }}
-                      >
-                        Cụm #{hoveredPcaPoint.cluster}
+                  <div className="absolute top-4 right-4 bg-[var(--surface)] p-3 rounded-[8px] border border-[var(--border-strong)] text-[12px] space-y-1 z-10 max-w-xs">
+                    <div className="font-medium text-[var(--text-primary)] flex justify-between items-center gap-3">
+                      <span>
+                        Người dùng <span className="font-mono">#{hoveredPcaPoint.user_id}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: CLUSTER_COLORS[hoveredPcaPoint.cluster] }}
+                        />
+                        Cụm <span className="font-mono">#{hoveredPcaPoint.cluster}</span>
                       </span>
                     </div>
-                    <div className="text-slate-600">
-                      Giới tính: {hoveredPcaPoint.gender === "M" ? "Nam" : "Nữ"} | Tuổi: {hoveredPcaPoint.age_desc || "Không rõ"}
+                    <div className="text-[var(--text-secondary)]">
+                      {hoveredPcaPoint.gender === "M" ? "Nam" : "Nữ"} · Tuổi {hoveredPcaPoint.age_desc || "Không rõ"}
                     </div>
-                    <div className="text-slate-600">Nghề nghiệp: {hoveredPcaPoint.occupation_desc || "Khác"}</div>
-                    <div className="text-[10px] text-slate-400">
-                      Tọa độ: {hoveredPcaPoint.pca_x.toFixed(3)}, {hoveredPcaPoint.pca_y.toFixed(3)}
+                    <div className="text-[var(--text-secondary)]">
+                      Nghề nghiệp: {hoveredPcaPoint.occupation_desc || "Khác"}
+                    </div>
+                    <div className="font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
+                      PC1: {hoveredPcaPoint.pca_x.toFixed(3)} · PC2: {hoveredPcaPoint.pca_y.toFixed(3)}
                     </div>
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Kiểm định Chi-square</h3>
-                <div className="space-y-2 text-xs">
-                  <div className="p-2.5 bg-slate-50 rounded border border-slate-100">
-                    <div className="font-semibold text-slate-800">Biến giới tính</div>
-                    <div className="text-slate-500">Chi2: 401.10 | p-value: 1.61e-85 | Bậc tự do: 4</div>
-                  </div>
-                  <div className="p-2.5 bg-slate-50 rounded border border-slate-100">
-                    <div className="font-semibold text-slate-800">Biến độ tuổi</div>
-                    <div className="text-slate-500">Chi2: 235.82 | p-value: 1.05e-36 | Bậc tự do: 24</div>
-                  </div>
-                  <div className="p-2.5 bg-slate-50 rounded border border-slate-100">
-                    <div className="font-semibold text-slate-800">Biến nghề nghiệp</div>
-                    <div className="text-slate-500">Chi2: 406.72 | p-value: 3.07e-45 | Bậc tự do: 80</div>
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Kiểm định Chi-square</h2>
+                <div className="space-y-2 text-[13px]">
+                  {(edaData?.demographics.chi_square_summary || []).map((row) => (
+                    <div key={row.attribute} className="p-3 bg-[var(--raised)] rounded-[8px] border border-[var(--border)]">
+                      <div className="font-medium text-[var(--text-primary)]">{row.attribute}</div>
+                      <div className="text-[var(--text-secondary)] tabular-nums text-[12px] mt-0.5">
+                        <span className="font-mono">Chi2: {row.chi2} · p-value: {row.p_value}</span> · Bậc tự do:{" "}
+                        <span className="font-mono">{row.dof}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Kết luận: Toàn bộ p-value đều nhỏ hơn 0.001, bác bỏ giả thuyết H0; sở thích thể loại có mối tương quan có ý nghĩa thống kê với các biến nhân khẩu học.
+                <p className="text-[13px] text-[var(--text-muted)]">
+                  Toàn bộ p-value đều nhỏ hơn 0.001, bác bỏ giả thuyết H0; sở thích thể loại có liên hệ có ý nghĩa thống kê với các biến nhân khẩu học.
                 </p>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Lập luận lựa chọn 5 cụm</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Hệ số Silhouette đạt giá trị cao nhất tại k = 2 với 0.219, tuy nhiên việc phân tách thành 2 cụm chỉ chia thô giữa phim giải trí và tâm lý, chưa thể hiện được sự phân hóa hành vi xem phim.
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Lập luận lựa chọn k = 5</h2>
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                  Hệ số Silhouette đạt giá trị cao nhất tại k = 2 với 0.217, tuy nhiên việc phân tách thành 2 cụm chỉ chia thô giữa phim giải trí và tâm lý, chưa phản ánh đủ sự phân hóa hành vi xem phim.
                 </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Việc chọn k = 5 với Silhouette = 0.192 và Davies-Bouldin = 1.84 giúp nhận diện rõ 5 xu hướng thưởng thức điện ảnh đặc thù, tạo tiền đề phân hóa mô hình Matrix Factorization đạt hiệu quả cao.
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                  Việc chọn k = 5 với Silhouette = 0.191 và Davies-Bouldin = 1.42 nhận diện rõ 5 xu hướng thưởng thức điện ảnh đặc thù, tạo cơ sở phân hóa mô hình Matrix Factorization theo cụm.
                 </p>
               </div>
             </div>
@@ -837,21 +1152,25 @@ export default function Home() {
         {/* TAB 3: RULES */}
         {activeTab === "rules" && (
           <div className="space-y-6">
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Khai phá luật kết hợp qua FP-Growth</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Khai thác tập mục phổ biến và các cặp phim thường xuyên nhận đánh giá tích cực từ 4 sao trở lên. Hệ thống hỗ trợ tra cứu luật trên toàn bộ dữ liệu hoặc riêng theo từng phân khúc khán giả.
-                </p>
-              </div>
+            <div>
+              <h1 className="text-[24px] font-medium tracking-tight text-[var(--text-primary)]">
+                Luật kết hợp FP-Growth
+              </h1>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1">
+                Khai thác các cặp phim thường cùng nhận đánh giá từ 4 sao trở lên trên toàn tập hoặc riêng từng phân khúc
+              </p>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+            <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Phân khúc khán giả</label>
+                  <label htmlFor="rule-cluster" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">Phân khúc khán giả</label>
                   <select
+                    id="rule-cluster"
+                    name="ruleClusterId"
                     value={ruleClusterId}
                     onChange={(e) => setRuleClusterId(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                    className={inputClass}
                   >
                     <option value="all">Toàn bộ dữ liệu</option>
                     {(clustersSummary?.clusters || [0, 1, 2, 3, 4].map((id) => ({ cluster_id: id, top_genres: "" }))).map(
@@ -864,36 +1183,42 @@ export default function Home() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Mã phim</label>
+                  <label htmlFor="rule-movie-id" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">Mã phim</label>
                   <input
+                    id="rule-movie-id"
+                    name="ruleSearchId"
                     type="number"
                     placeholder="Tất cả phim"
                     value={ruleSearchId}
                     onChange={(e) => setRuleSearchId(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Độ nâng tối thiểu Min Lift</label>
+                  <label htmlFor="rule-min-lift" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">Ngưỡng Lift tối thiểu</label>
                   <input
+                    id="rule-min-lift"
+                    name="minLift"
                     type="number"
                     step="0.1"
                     min="1.0"
                     value={minLift}
                     onChange={(e) => setMinLift(Number(e.target.value))}
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Độ hỗ trợ tối thiểu Min Support</label>
+                  <label htmlFor="rule-min-support" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">Ngưỡng Support tối thiểu</label>
                   <input
+                    id="rule-min-support"
+                    name="minSupport"
                     type="number"
                     step="0.01"
                     min="0.01"
                     max="0.5"
                     value={minSupport}
                     onChange={(e) => setMinSupport(Number(e.target.value))}
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
                 <div className="flex items-end">
@@ -901,7 +1226,7 @@ export default function Home() {
                     type="button"
                     onClick={handleFetchRules}
                     disabled={loadingRules}
-                    className="w-full px-4 py-2 bg-slate-900 text-white text-xs font-medium rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors"
+                    className={`${primaryBtnClass} w-full`}
                   >
                     {loadingRules ? "Đang tra cứu..." : "Tìm luật kết hợp"}
                   </button>
@@ -910,48 +1235,57 @@ export default function Home() {
             </div>
 
             {rules.length > 0 ? (
-              <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <div className="bg-[var(--surface)] rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] overflow-x-auto">
+                <table className="w-full text-[13px] text-left">
+                  <thead className="text-[var(--text-muted)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold">Tiền đề</th>
-                      <th className="py-2.5 px-3 font-semibold">Hệ quả</th>
-                      <th className="py-2.5 px-3 font-semibold whitespace-nowrap min-w-[85px]">Phạm vi</th>
-                      <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Độ hỗ trợ</th>
-                      <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Độ tin cậy</th>
-                      <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Độ nâng</th>
+                      <th className="py-3 px-4 font-medium">Tiền đề</th>
+                      <th className="py-3 px-4 font-medium">Hệ quả</th>
+                      <th className="py-3 px-4 font-medium whitespace-nowrap">Phạm vi</th>
+                      <th className="py-3 px-4 font-medium text-right whitespace-nowrap">Độ hỗ trợ</th>
+                      <th className="py-3 px-4 font-medium text-right whitespace-nowrap">Độ tin cậy</th>
+                      <th className="py-3 px-4 font-medium text-right whitespace-nowrap">Hệ số Lift</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {rules.map((r, i) => (
-                      <tr key={i} className="hover:bg-slate-50/50">
-                        <td className="py-2.5 px-3 text-slate-800 font-medium">{r.antecedent_titles.join(", ")}</td>
-                        <td className="py-2.5 px-3 text-slate-800">{r.consequent_titles.join(", ")}</td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
+                      <tr key={i} className="hover:bg-[var(--raised)]/60 transition-colors duration-150">
+                        <td className="py-3 px-4 text-[var(--text-primary)] font-medium">
+                          {r.antecedent_titles.map(formatDisplayTitle).join(", ")}
+                        </td>
+                        <td className="py-3 px-4 text-[var(--text-secondary)]">
+                          {r.consequent_titles.map(formatDisplayTitle).join(", ")}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
                           {r.cluster_id !== undefined ? (
-                            <span
-                              className="inline-block whitespace-nowrap px-2 py-0.5 rounded text-[10px] text-white font-semibold"
-                              style={{ backgroundColor: CLUSTER_COLORS[r.cluster_id] || "#6366f1" }}
-                            >
-                              Cụm #{r.cluster_id}
+                            <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: CLUSTER_COLORS[r.cluster_id] || accentColor }}
+                              />
+                              Cụm <span className="font-mono">#{r.cluster_id}</span>
                             </span>
                           ) : (
-                            <span className="inline-block whitespace-nowrap px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-medium">
-                              Toàn bộ
-                            </span>
+                            <span className="text-[12px] text-[var(--text-muted)]">Toàn bộ</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-slate-600 whitespace-nowrap">{r.support}</td>
-                        <td className="py-2.5 px-3 text-right text-slate-600 whitespace-nowrap">{r.confidence}</td>
-                        <td className="py-2.5 px-3 text-right font-bold text-indigo-600 whitespace-nowrap">{r.lift}</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                          {(r.support * 100).toFixed(2)}%
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                          {(r.confidence * 100).toFixed(2)}%
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-[var(--accent)] whitespace-nowrap">
+                          {r.lift.toFixed(2)}×
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             ) : (
-              <div className="text-center py-8 text-xs text-slate-400 bg-white rounded-xl border border-slate-200">
-                {loadingRules ? "Đang truy vấn dữ liệu từ API..." : "Không tìm thấy luật phù hợp với bộ lọc. Hãy thử giảm Min Lift hoặc đổi cụm."}
+              <div className="text-center py-10 text-[13px] text-[var(--text-muted)] bg-[var(--surface)] rounded-[12px] border border-[var(--border)]">
+                {loadingRules ? "Đang truy vấn dữ liệu từ API..." : "Không tìm thấy luật phù hợp với bộ lọc. Thử giảm Min Lift hoặc đổi cụm"}
               </div>
             )}
           </div>
@@ -960,66 +1294,84 @@ export default function Home() {
         {/* TAB 4: RECOMMEND */}
         {activeTab === "recommend" && (
           <div className="space-y-6">
-            <div className="flex gap-2 border-b border-slate-200 pb-3">
-              <button
-                type="button"
-                onClick={() => setRecommendMode("coldstart")}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${
-                  recommendMode === "coldstart" ? "bg-slate-900 text-white" : "bg-white text-slate-600 border border-slate-200"
-                }`}
-              >
-                Người dùng mới
-              </button>
-              <button
-                type="button"
-                onClick={() => setRecommendMode("sample")}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${
-                  recommendMode === "sample" ? "bg-slate-900 text-white" : "bg-white text-slate-600 border border-slate-200"
-                }`}
-              >
-                Người dùng hiện có
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <h1 className="text-[24px] font-medium tracking-tight text-[var(--text-primary)]">
+                  Gợi ý phim theo phân khúc
+                </h1>
+                <p className="text-[14px] text-[var(--text-secondary)] mt-1">
+                  Thử gợi ý cho người dùng mới chưa có lịch sử hoặc tra cứu người dùng có sẵn trong MovieLens
+                </p>
+              </div>
+              <div className="inline-flex p-1 rounded-[10px] bg-[var(--raised)] border border-[var(--border)] shrink-0 self-start">
+                <button
+                  type="button"
+                  onClick={() => setRecommendMode("coldstart")}
+                  className={`h-8 px-3 rounded-[6px] text-[13px] font-medium transition-colors duration-150 ${
+                    recommendMode === "coldstart"
+                      ? "bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Người dùng mới
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecommendMode("sample")}
+                  className={`h-8 px-3 rounded-[6px] text-[13px] font-medium transition-colors duration-150 ${
+                    recommendMode === "sample"
+                      ? "bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Người dùng hiện có
+                </button>
+              </div>
             </div>
 
             {recommendMode === "coldstart" ? (
-              <div className="space-y-4">
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+              <div className="space-y-5">
+                <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Chọn những bộ phim bạn yêu thích</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Hệ thống sẽ tính vector thể loại, ánh xạ vào cụm khán giả gần nhất và đưa ra danh sách gợi ý tương ứng.
+                    <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Chọn phim yêu thích</h2>
+                    <p className="text-[13px] text-[var(--text-muted)] mt-0.5">
+                      Hệ thống tính vector thể loại, ánh xạ vào cụm khán giả gần nhất và trả về top 10 gợi ý
                     </p>
                   </div>
 
                   <div>
                     <input
+                      id="coldstart-movie-search"
+                      name="searchQuery"
+                      aria-label="Tìm phim theo tên"
                       type="text"
                       value={searchQuery}
                       onChange={(e) => handleSearchMovie(e.target.value)}
-                      placeholder="Nhập tên phim để tìm kiếm như Matrix, Star Wars, Toy Story, Jurassic Park..."
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                      placeholder="Tìm phim theo tên (Matrix, Star Wars, Toy Story...)"
+                      className={inputClass}
                     />
-                    {searching && <span className="text-[11px] text-slate-400 mt-1 block">Đang tìm kiếm...</span>}
+                    {searching && <p className="text-[12px] text-[var(--text-muted)] mt-1.5">Đang tìm kiếm...</p>}
                     {searchResults.length > 0 && (
-                      <div className="mt-2 border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-48 overflow-y-auto">
+                      <div className="mt-2 border border-[var(--border)] rounded-[8px] divide-y divide-[var(--border)] max-h-48 overflow-y-auto bg-[var(--bg)]">
                         {searchResults.map((m) => {
-                          const isSelected = selectedMovies.some((x) => x.movie_id === m.movie_id);
+                          const isSelected = selectedMovies.some((s) => s.movie_id === m.movie_id);
                           return (
-                            <div key={m.movie_id} className="p-2 flex justify-between items-center text-xs">
-                              <div>
-                                <span className="font-semibold text-slate-800">{m.title}</span>
-                                <span className="text-slate-400 ml-2">({m.genres})</span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleMovie(m)}
-                                className={`px-2 py-1 text-[11px] rounded ${
-                                  isSelected ? "bg-rose-50 text-rose-700 border border-rose-200" : "bg-slate-100 text-slate-700"
-                                }`}
-                              >
-                                {isSelected ? "Bỏ chọn" : "Chọn"}
-                              </button>
-                            </div>
+                            <button
+                              key={m.movie_id}
+                              type="button"
+                              onClick={() => handleToggleMovie(m)}
+                              className={`w-full text-left px-3 py-2 text-[13px] flex justify-between items-center transition-colors duration-150 ${
+                                isSelected ? "bg-[var(--accent-soft)] text-[var(--text-primary)]" : "hover:bg-[var(--raised)]"
+                              }`}
+                            >
+                              <span>
+                                <span className="font-medium">{m.title}</span>
+                                <span className="text-[var(--text-muted)] ml-2 text-[12px]">{m.genres}</span>
+                              </span>
+                              <span className="text-[12px] font-medium text-[var(--accent)]">
+                                {isSelected ? "Đã chọn" : "Chọn"}
+                              </span>
+                            </button>
                           );
                         })}
                       </div>
@@ -1027,167 +1379,424 @@ export default function Home() {
                   </div>
 
                   <div>
-                    <span className="text-[11px] font-medium text-slate-500 block mb-2">Hoặc chọn nhanh từ danh sách phổ biến:</span>
+                    <span className="text-[12px] text-[var(--text-muted)] block mb-2">Chọn nhanh phim phổ biến</span>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_MOVIES.map((m) => {
-                        const isAdded = selectedMovies.some((x) => x.movie_id === m.movie_id);
+                        const isSelected = selectedMovies.some((s) => s.movie_id === m.movie_id);
                         return (
                           <button
                             key={m.movie_id}
                             type="button"
                             onClick={() => handleToggleMovie(m)}
-                            className={`px-2.5 py-1 text-xs rounded-lg border transition-colors ${
-                              isAdded
-                                ? "bg-indigo-50 border-indigo-300 text-indigo-700 font-medium"
-                                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                            className={`h-8 px-3 rounded-[6px] text-[12px] border transition-colors duration-150 ${
+                              isSelected
+                                ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40 font-medium"
+                                : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
                             }`}
                           >
-                            {m.title} {isAdded ? "[Đã chọn]" : "[Thêm]"}
+                            {formatDisplayTitle(m.title)}
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex justify-between items-center">
-                    <span className="text-xs text-slate-600">Đã chọn: {selectedMovies.length} phim</span>
-                    <button
-                      type="button"
-                      onClick={handleSubmitColdStart}
-                      disabled={loadingColdStart || selectedMovies.length === 0}
-                      className="px-4 py-2 bg-slate-900 text-white text-xs font-medium rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors"
-                    >
-                      {loadingColdStart ? "Đang tính toán..." : "Tạo danh sách gợi ý"}
-                    </button>
+                  <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-3 pt-4 border-t border-[var(--border)]">
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-3 w-full md:w-auto">
+                      <div className="w-full sm:w-52">
+                        <label htmlFor="coldstart-model" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">
+                          Mô hình gợi ý
+                        </label>
+                        <select
+                          id="coldstart-model"
+                          name="coldStartModel"
+                          value={coldStartModel}
+                          onChange={(e) => setColdStartModel(e.target.value)}
+                          className={inputClass}
+                        >
+                          <option value="cluster">Cluster-Aware MF</option>
+                          <option value="cluster_popularity">ClusterPop</option>
+                          <option value="mf">Global MF</option>
+                          <option value="most_popular">MostPop</option>
+                          <option value="baseline">Baseline</option>
+                        </select>
+                      </div>
+                      <div className="text-[13px] text-[var(--text-secondary)] pb-2">
+                        Đã chọn{" "}
+                        <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                          {selectedMovies.length}
+                        </span>{" "}
+                        phim
+                      </div>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMovies([]);
+                          setColdStartResult(null);
+                          setColdStartK(10);
+                        }}
+                        className={secondaryBtnClass}
+                      >
+                        Xóa tất cả
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitColdStart(10, false)}
+                        disabled={selectedMovies.length === 0 || loadingColdStart}
+                        className={primaryBtnClass}
+                      >
+                        {loadingColdStart ? "Đang tính toán..." : "Nhận gợi ý phim"}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
                 {coldStartResult && (
-                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-                    <div className="p-3 bg-indigo-50/50 rounded-lg border border-indigo-100">
-                      <span className="text-xs font-bold text-indigo-900 block">
-                        Phân khúc dự đoán: Cụm #{coldStartResult.predicted_cluster} - {getClusterLabel(coldStartResult.predicted_cluster, coldStartResult.cluster_description)}
-                      </span>
-                      <p className="text-xs text-slate-600 mt-0.5">{coldStartResult.cluster_description}</p>
+                  <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
+                      <div>
+                        <span className="text-[12px] text-[var(--text-muted)] block">Phân khúc dự đoán</span>
+                        <span className="text-[15px] font-medium text-[var(--text-primary)] inline-flex items-center gap-2 mt-0.5">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: CLUSTER_COLORS[coldStartResult.predicted_cluster] || accentColor }}
+                          />
+                          Cụm #{coldStartResult.predicted_cluster}: {coldStartResult.cluster_description}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)] flex-wrap">
+                        <span className="font-mono text-[12px] text-[var(--text-secondary)]">
+                          {MODEL_DISPLAY_NAMES[coldStartResult.model || coldStartModel] || coldStartModel} ·{" "}
+                          {coldStartResult.recommendations.length} phim
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(4.6, isDark) }} />
+                          ≥ 4.5
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(4.2, isDark) }} />
+                          4.0 – 4.49
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(3.5, isDark) }} />
+                          3.0 – 3.99
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(2.5, isDark) }} />
+                          &lt; 3.0
+                        </span>
+                      </div>
                     </div>
 
-                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                      Top phim được đề xuất
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {coldStartResult.recommendations.map((item, idx) => (
-                        <div key={item.movie_id} className="p-3 rounded-lg border border-slate-200 bg-white space-y-1">
-                          <div className="flex justify-between">
-                            <span className="text-xs font-bold text-slate-900">#{idx + 1} {item.title}</span>
-                            {item.predicted_rating && (
-                              <span className="text-xs font-semibold text-indigo-600">{item.predicted_rating} / 5</span>
-                            )}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {coldStartResult.recommendations.map((item, idx) => {
+                        const parsed = parseMovieTitle(item.title);
+                        const isRuleReason = Boolean(item.reason && item.reason.includes("Luật kết hợp"));
+                        const ratingPct =
+                          item.predicted_rating !== undefined
+                            ? Math.min(100, Math.max(0, (item.predicted_rating / 5) * 100))
+                            : 0;
+                        const ratingColor =
+                          item.predicted_rating !== undefined
+                            ? getRatingColor(item.predicted_rating, isDark)
+                            : accentColor;
+                        return (
+                          <div
+                            key={item.movie_id}
+                            className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)] transition-colors duration-150 flex gap-3"
+                          >
+                            <MoviePoster
+                              title={item.title}
+                              genres={item.genres}
+                              rank={idx + 1}
+                              posterUrl={item.poster_url}
+                            />
+                            <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                              <div>
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-[14px] font-medium text-[var(--text-primary)] leading-snug line-clamp-2">
+                                    {parsed.cleanTitle}
+                                    {parsed.year && (
+                                      <span className="font-mono text-[12px] font-normal text-[var(--text-muted)] ml-1.5">
+                                        {parsed.year}
+                                      </span>
+                                    )}
+                                  </span>
+                                  {item.predicted_rating !== undefined && (
+                                    <span
+                                      className="inline-flex items-center gap-1 font-mono tabular-nums text-[12px] font-medium shrink-0"
+                                      style={{ color: ratingColor }}
+                                    >
+                                      <StarIcon />
+                                      {item.predicted_rating.toFixed(2)} / 5
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1 mt-1.5">
+                                  {splitGenres(item.genres).map((g) => (
+                                    <span
+                                      key={g}
+                                      className="px-1.5 py-0.5 text-[11px] rounded-[4px] bg-[var(--raised)] text-[var(--text-secondary)] border border-[var(--border)]"
+                                    >
+                                      {g}
+                                    </span>
+                                  ))}
+                                </div>
+                                {item.predicted_rating !== undefined && (
+                                  <div className="w-full h-1.5 bg-[var(--raised)] rounded-[2px] overflow-hidden mt-2">
+                                    <div className="h-full" style={{ width: `${ratingPct}%`, backgroundColor: ratingColor }} />
+                                  </div>
+                                )}
+                              </div>
+                              <div
+                                className={`text-[12px] px-2.5 py-1.5 rounded-[6px] border-l-2 leading-snug ${
+                                  isRuleReason
+                                    ? "border-[var(--positive)] bg-[var(--positive-soft)] text-[var(--text-primary)]"
+                                    : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                                }`}
+                              >
+                                {formatReasonText(item.reason) || "Đề xuất theo phân khúc người xem"}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500">{item.genres}</div>
-                          <div className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded inline-block">
-                            Lý do: {item.reason || `Phù hợp với đặc trưng thể loại của Cụm #${coldStartResult.predicted_cluster}`}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
+
+                    {coldStartK < 50 && (
+                      <div className="pt-2 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => handleSubmitColdStart(Math.min(50, coldStartK + 10), true)}
+                          disabled={loadingMoreColdStart}
+                          className={secondaryBtnClass}
+                        >
+                          {loadingMoreColdStart ? "Đang tải thêm 10 phim..." : "Xem thêm 10 phim"}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="space-y-5">
+                <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">Mã người dùng (từ 1 đến 6040)</label>
+                      <label htmlFor="sample-user-id" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">
+                        Mã người dùng từ 1 đến 6,040
+                      </label>
                       <input
+                        id="sample-user-id"
+                        name="sampleUserId"
                         type="number"
                         min={1}
                         max={6040}
                         value={sampleUserId}
                         onChange={(e) => setSampleUserId(Number(e.target.value))}
-                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                        className={`${inputClass} font-mono tabular-nums`}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">Mô hình gợi ý</label>
+                      <label htmlFor="sample-model" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">Mô hình gợi ý</label>
                       <select
+                        id="sample-model"
+                        name="selectedModel"
                         value={selectedModel}
                         onChange={(e) => setSelectedModel(e.target.value)}
-                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
+                        className={inputClass}
                       >
-                        <option value="cluster">Cluster-Aware MF (Đề xuất)</option>
-                        <option value="mf">Global Matrix Factorization</option>
-                        <option value="cluster_bias_mf">ClusterBias MF (B1)</option>
-                        <option value="cluster_popularity">ClusterPopularity (B2)</option>
-                        <option value="itemcf">Item-based Collaborative Filtering</option>
-                        <option value="ncf">NCF (PyTorch)</option>
-                        <option value="most_popular">MostPop</option>
+                        <option value="cluster">Cluster-Aware MF</option>
+                        <option value="mf">Global MF</option>
+                        <option value="itemcf">Item-CF</option>
+                        <option value="ncf">NCF</option>
                         <option value="baseline">Baseline</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">Số lượng gợi ý</label>
-                      <select
+                      <label htmlFor="sample-top-k" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">Số lượng top-k</label>
+                      <input
+                        id="sample-top-k"
+                        name="topK"
+                        type="number"
+                        min={1}
+                        max={20}
                         value={topK}
                         onChange={(e) => setTopK(Number(e.target.value))}
-                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
-                      >
-                        <option value={5}>Top 5</option>
-                        <option value={10}>Top 10</option>
-                        <option value={20}>Top 20</option>
-                      </select>
+                        className={`${inputClass} font-mono tabular-nums`}
+                      />
                     </div>
                     <div className="flex items-end">
                       <button
                         type="button"
                         onClick={() => handleInspectSampleUser(sampleUserId)}
                         disabled={loadingSample}
-                        className="w-full px-4 py-2 bg-slate-900 text-white text-xs font-medium rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors"
+                        className={`${primaryBtnClass} w-full`}
                       >
-                        {loadingSample ? "Đang xử lý..." : "Xem danh sách gợi ý"}
+                        {loadingSample ? "Đang tải..." : "Xem gợi ý"}
                       </button>
                     </div>
                   </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-[var(--border)]">
+                    <span className="text-[12px] text-[var(--text-muted)] mr-1">Người dùng mẫu:</span>
+                    {[1, 10, 42, 100, 500].map((uid) => (
+                      <button
+                        key={uid}
+                        type="button"
+                        onClick={() => handleInspectSampleUser(uid)}
+                        className={`h-7 px-2.5 text-[12px] font-mono tabular-nums rounded-[6px] border transition-colors duration-150 ${
+                          sampleUserId === uid
+                            ? "bg-[var(--raised)] text-[var(--text-primary)] border-[var(--border-strong)]"
+                            : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
+                        }`}
+                      >
+                        #{uid}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
+                {sampleError && (
+                  <div className="p-3.5 rounded-[10px] border border-[var(--negative)]/30 bg-[var(--negative)]/10 text-[13px] text-[var(--negative)]">
+                    {sampleError}
+                  </div>
+                )}
+
                 {sampleCluster && (
-                  <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-                    <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-wrap justify-between gap-2 text-xs">
-                      <div>
-                        <span className="font-bold text-slate-900">Người dùng #{sampleCluster.user_id}</span>
-                        <span className="text-slate-500 ml-2">
-                          ({sampleCluster.demographics.gender === "M" ? "Nam" : "Nữ"}, {sampleCluster.demographics.age_desc}, {sampleCluster.demographics.occupation_desc})
+                  <div className="bg-[var(--surface)] px-5 py-3.5 rounded-[12px] border border-[var(--border)] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 text-[13px]">
+                    <div className="text-[var(--text-secondary)]">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        Người dùng <span className="font-mono">#{sampleCluster.user_id}</span>
+                      </span>{" "}
+                      ({sampleCluster.demographics.gender === "M" ? "Nam" : "Nữ"},{" "}
+                      {sampleCluster.demographics.age_desc || "Chưa rõ"},{" "}
+                      {sampleCluster.demographics.occupation_desc || "Khác"})
+                    </div>
+                    <div className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: CLUSTER_COLORS[sampleCluster.cluster] || accentColor }}
+                      />
+                      Cụm #{sampleCluster.cluster}: {sampleCluster.cluster_description}
+                    </div>
+                  </div>
+                )}
+
+                {sampleRecs.length > 0 && (
+                  <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5">
+                        <h2 className="text-[15px] font-medium text-[var(--text-primary)]">
+                          Danh sách đề xuất · {sampleRecs.length} phim
+                        </h2>
+                        <span className="font-mono text-[12px] text-[var(--text-muted)]">
+                          {MODEL_DISPLAY_NAMES[selectedModel] || selectedModel}
                         </span>
                       </div>
-                      <div className="font-semibold text-indigo-700">
-                        Thuộc Cụm #{sampleCluster.cluster}: {sampleCluster.cluster_description}
+                      <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)] flex-wrap">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(4.6, isDark) }} />
+                          ≥ 4.5
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(4.2, isDark) }} />
+                          4.0 – 4.49
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(3.5, isDark) }} />
+                          3.0 – 3.99
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: getRatingColor(2.5, isDark) }} />
+                          &lt; 3.0
+                        </span>
                       </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {sampleRecs.map((item, idx) => {
+                        const parsed = parseMovieTitle(item.title);
+                        const isRuleReason = Boolean(item.reason && item.reason.includes("Luật kết hợp"));
+                        const ratingPct =
+                          item.predicted_rating !== undefined
+                            ? Math.min(100, Math.max(0, (item.predicted_rating / 5) * 100))
+                            : 0;
+                        const ratingColor =
+                          item.predicted_rating !== undefined
+                            ? getRatingColor(item.predicted_rating, isDark)
+                            : accentColor;
+                        return (
+                          <div
+                            key={item.movie_id}
+                            className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)] transition-colors duration-150 flex gap-3"
+                          >
+                            <MoviePoster
+                              title={item.title}
+                              genres={item.genres}
+                              rank={idx + 1}
+                              posterUrl={item.poster_url}
+                            />
+                            <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                              <div>
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-[14px] font-medium text-[var(--text-primary)] leading-snug line-clamp-2">
+                                    {parsed.cleanTitle}
+                                  </span>
+                                  {item.predicted_rating !== undefined && (
+                                    <span
+                                      className="inline-flex items-center gap-1 font-mono tabular-nums text-[12px] font-medium shrink-0"
+                                      style={{ color: ratingColor }}
+                                    >
+                                      <StarIcon />
+                                      {item.predicted_rating.toFixed(2)} / 5
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1 mt-1.5">
+                                  {splitGenres(item.genres).map((g) => (
+                                    <span
+                                      key={g}
+                                      className="px-1.5 py-0.5 text-[11px] rounded-[4px] bg-[var(--raised)] text-[var(--text-secondary)] border border-[var(--border)]"
+                                    >
+                                      {g}
+                                    </span>
+                                  ))}
+                                </div>
+                                {item.predicted_rating !== undefined && (
+                                  <div className="w-full h-1.5 bg-[var(--raised)] rounded-[2px] overflow-hidden mt-2">
+                                    <div className="h-full" style={{ width: `${ratingPct}%`, backgroundColor: ratingColor }} />
+                                  </div>
+                                )}
+                              </div>
+                              <div
+                                className={`text-[12px] px-2.5 py-1.5 rounded-[6px] border-l-2 leading-snug ${
+                                  isRuleReason
+                                    ? "border-[var(--positive)] bg-[var(--positive-soft)] text-[var(--text-primary)]"
+                                    : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                                }`}
+                              >
+                                {formatReasonText(item.reason) || `Mô hình ${MODEL_DISPLAY_NAMES[selectedModel] || selectedModel}`}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
 
-                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                      Kết quả đề xuất ({sampleRecs.length} phim)
-                    </h3>
-                    {sampleError && (
-                      <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
-                        {sampleError}
+                    {sampleRecs.length < 50 && (
+                      <div className="pt-2 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => handleInspectSampleUser(sampleUserId, Math.min(50, sampleRecs.length + 10), true)}
+                          disabled={loadingMoreSample}
+                          className={secondaryBtnClass}
+                        >
+                          {loadingMoreSample ? "Đang tải thêm 10 phim..." : "Xem thêm 10 phim"}
+                        </button>
                       </div>
                     )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {sampleRecs.map((item, idx) => (
-                        <div key={item.movie_id} className="p-3 rounded-lg border border-slate-200 bg-white space-y-1">
-                          <div className="flex justify-between">
-                            <span className="text-xs font-bold text-slate-900">#{idx + 1} {item.title}</span>
-                            {item.predicted_rating !== undefined && (
-                              <span className="text-xs font-semibold text-indigo-600">{item.predicted_rating} / 5</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500">{item.genres}</div>
-                          <div className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded inline-block">
-                            Lý do: {item.reason || `Mô hình ${MODEL_DISPLAY_NAMES[selectedModel] || selectedModel}`}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 )}
               </div>
@@ -1198,52 +1807,169 @@ export default function Home() {
         {/* TAB 5: METRICS */}
         {activeTab === "metrics" && (
           <div className="space-y-6">
+            <div>
+              <h1 className="text-[24px] font-medium tracking-tight text-[var(--text-primary)]">
+                So sánh thực nghiệm 8 mô hình
+              </h1>
+              <p className="text-[14px] text-[var(--text-secondary)] mt-1">
+                Đánh giá trực tiếp trên{" "}
+                <span className="font-mono tabular-nums">
+                  {metricsData?.meta?.n_eval_users ? formatNumber(metricsData.meta.n_eval_users) : "6,017"}
+                </span>{" "}
+                người dùng kiểm thử, trung bình ± độ lệch chuẩn qua {metricsData?.meta?.model_seeds?.length ?? 3} seed
+              </p>
+            </div>
+
+            {metricsWinners && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                  <span className="text-[13px] text-[var(--text-secondary)] block">RMSE thấp nhất</span>
+                  <div className="mt-2 flex items-baseline justify-between gap-2">
+                    <span className="text-[17px] font-medium text-[var(--text-primary)]">
+                      {metricsWinners.bestRmse?.name}
+                    </span>
+                    <span className="text-[24px] font-medium leading-none tabular-nums text-[var(--accent)]">
+                      <span className="font-mono">{metricsWinners.bestRmse?.rmse.toFixed(4)}</span>
+                      <span className="text-[12px] font-normal text-[var(--text-muted)] ml-1">điểm</span>
+                    </span>
+                  </div>
+                  <span className="text-[12px] text-[var(--text-muted)] block mt-2">Thang điểm 1–5, thấp hơn tốt hơn</span>
+                </div>
+
+                <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                  <span className="text-[13px] text-[var(--text-secondary)] block">NDCG@10 cao nhất</span>
+                  <div className="mt-2 flex items-baseline justify-between gap-2">
+                    <span className="text-[17px] font-medium text-[var(--text-primary)]">
+                      {metricsWinners.bestNdcg?.name}
+                    </span>
+                    <span className="text-[24px] font-medium leading-none font-mono tabular-nums text-[var(--text-primary)]">
+                      {metricsWinners.bestNdcg?.ndcg10.toFixed(4)}
+                      <span className="text-[12px] font-normal text-[var(--text-muted)] ml-1">/ 1</span>
+                    </span>
+                  </div>
+                  <span className="text-[12px] text-[var(--text-muted)] block mt-2">Thang 0–1, cao hơn tốt hơn</span>
+                </div>
+
+                <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)]">
+                  <span className="text-[13px] text-[var(--text-secondary)] block">Độ bao phủ cao nhất</span>
+                  <div className="mt-2 flex items-baseline justify-between gap-2">
+                    <span className="text-[17px] font-medium text-[var(--text-primary)]">
+                      {metricsWinners.bestCov?.name}
+                    </span>
+                    <span className="text-[24px] font-medium leading-none font-mono tabular-nums text-[var(--text-primary)]">
+                      {metricsWinners.bestCov?.coveragePct.toFixed(2)}%
+                    </span>
+                  </div>
+                  <span className="text-[12px] text-[var(--text-muted)] block mt-2">Tỷ lệ phim được gợi ý trong danh mục</span>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">RMSE</h3>
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                <h2 className="text-[14px] font-medium text-[var(--text-primary)]">RMSE · điểm</h2>
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 24 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
-                      <YAxis tick={{ fontSize: 10 }} domain={[0.8, "auto"]} />
-                      <Tooltip />
-                      <Bar dataKey="rmse" name="RMSE" fill="#4f46e5" radius={[4, 4, 0, 0]}>
-                        <ErrorBar dataKey="rmseStd" width={4} strokeWidth={1.5} stroke="#1e1b4b" />
+                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 28 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 10, fill: axisTickColor }}
+                        tickMargin={6}
+                        angle={-22}
+                        textAnchor="end"
+                        interval={0}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: axisTickColor }} domain={[0.8, "auto"]} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(v) => [`${Number(v ?? 0).toFixed(4)} điểm`, "RMSE"]}
+                      />
+                      <Bar dataKey="rmse" name="RMSE" radius={[4, 4, 0, 0]}>
+                        {metricsRows.map((row) => (
+                          <Cell
+                            key={row.key}
+                            fill={MODEL_COLORS[row.key] || accentColor}
+                          />
+                        ))}
+                        <ErrorBar dataKey="rmseStd" width={4} strokeWidth={1.2} stroke={errorStroke} />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">NDCG@10</h3>
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                <h2 className="text-[14px] font-medium text-[var(--text-primary)]">NDCG@10</h2>
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 24 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
-                      <YAxis tick={{ fontSize: 10 }} />
-                      <Tooltip />
-                      <Bar dataKey="ndcg10" name="NDCG@10" fill="#059669" radius={[4, 4, 0, 0]}>
-                        <ErrorBar dataKey="ndcg10Std" width={4} strokeWidth={1.5} stroke="#064e3b" />
+                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 28 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 10, fill: axisTickColor }}
+                        tickMargin={6}
+                        angle={-22}
+                        textAnchor="end"
+                        interval={0}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: axisTickColor }} axisLine={false} tickLine={false} />
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(v) => [Number(v ?? 0).toFixed(4), "NDCG@10"]}
+                      />
+                      <Bar dataKey="ndcg10" name="NDCG@10" radius={[4, 4, 0, 0]}>
+                        {metricsRows.map((row) => (
+                          <Cell
+                            key={row.key}
+                            fill={MODEL_COLORS[row.key] || accentColor}
+                          />
+                        ))}
+                        <ErrorBar dataKey="ndcg10Std" width={4} strokeWidth={1.2} stroke={errorStroke} />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-2">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide">Độ bao phủ danh mục (%)</h3>
+              <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                <h2 className="text-[14px] font-medium text-[var(--text-primary)]">Độ bao phủ · %</h2>
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 24 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
-                      <YAxis tick={{ fontSize: 10 }} />
-                      <Tooltip />
-                      <Bar dataKey="coveragePct" name="Coverage (%)" fill="#0284c7" radius={[4, 4, 0, 0]}>
-                        <ErrorBar dataKey="coverageStdPct" width={4} strokeWidth={1.5} stroke="#0c4a6e" />
+                    <BarChart data={metricsRows} margin={{ top: 8, right: 12, left: -12, bottom: 28 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 10, fill: axisTickColor }}
+                        tickMargin={6}
+                        angle={-22}
+                        textAnchor="end"
+                        interval={0}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 10, fill: axisTickColor }}
+                        tickFormatter={(v) => `${v}%`}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={tooltipStyle}
+                        formatter={(v) => [`${Number(v ?? 0).toFixed(2)}%`, "Độ bao phủ"]}
+                      />
+                      <Bar dataKey="coveragePct" name="Độ bao phủ" radius={[4, 4, 0, 0]}>
+                        {metricsRows.map((row) => (
+                          <Cell
+                            key={row.key}
+                            fill={MODEL_COLORS[row.key] || accentColor}
+                          />
+                        ))}
+                        <ErrorBar dataKey="coverageStdPct" width={4} strokeWidth={1.2} stroke={errorStroke} />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -1251,35 +1977,31 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Bảng so sánh thực nghiệm giữa các mô hình</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Đọc trực tiếp từ <code>/models/metrics</code> trên{" "}
-                  {metricsData?.meta?.n_eval_users ? formatNumber(metricsData.meta.n_eval_users) : "—"} người dùng kiểm thử, trung bình ± độ lệch chuẩn qua{" "}
-                  {metricsData?.meta?.model_seeds?.length ?? 3} seed.
-                </p>
+            <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+              <div className="flex justify-between items-baseline">
+                <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Bảng chỉ số chi tiết</h2>
+                <span className="text-[12px] text-[var(--text-muted)]">Trung bình ± độ lệch chuẩn</span>
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <table className="w-full text-[13px] text-left">
+                  <thead className="text-[var(--text-muted)] border-b border-[var(--border)]">
                     <tr>
-                      <th className="py-2.5 px-3 font-semibold">Mô hình</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">RMSE</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">MAE</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Precision@10</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Recall@10</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">NDCG@10</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Độ bao phủ</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Độ đa dạng</th>
-                      <th className="py-2.5 px-3 font-semibold text-right">Độ mới lạ</th>
+                      <th className="py-2.5 px-3 font-medium">Mô hình</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">RMSE (điểm)</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">MAE (điểm)</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">P@10</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">R@10</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">NDCG@10</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Độ bao phủ (%)</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Độ đa dạng</th>
+                      <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">Độ mới lạ (bits)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {metricsRows.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="py-6 text-center text-slate-400">
+                        <td colSpan={9} className="py-8 text-center text-[var(--text-muted)]">
                           Đang tải dữ liệu từ API /models/metrics...
                         </td>
                       </tr>
@@ -1287,52 +2009,64 @@ export default function Home() {
                       metricsRows.map((row) => (
                         <tr
                           key={row.key}
-                          className={
+                          className={`transition-colors duration-150 ${
                             row.key === "cluster_aware_mf"
-                              ? "bg-indigo-50/40 hover:bg-indigo-50/70"
-                              : "hover:bg-slate-50/50"
-                          }
+                              ? "bg-[var(--accent-soft)]"
+                              : "hover:bg-[var(--raised)]/60"
+                          }`}
                         >
-                          <td className="py-2.5 px-3 font-semibold text-slate-800">{row.name}</td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
+                          <td className="py-2.5 px-3 font-medium text-[var(--text-primary)] whitespace-nowrap">
+                            <span className="inline-flex items-center gap-2">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: MODEL_COLORS[row.key] || accentColor }}
+                              />
+                              {row.name}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                             {row.rmse.toFixed(4)} ± {row.rmseStd.toFixed(4)}
                           </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                             {row.mae.toFixed(4)} ± {row.maeStd.toFixed(4)}
                           </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                             {row.p10.toFixed(4)} ± {row.p10Std.toFixed(4)}
                           </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                             {row.r10.toFixed(4)} ± {row.r10Std.toFixed(4)}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums font-medium text-[var(--text-primary)] whitespace-nowrap">
                             {row.ndcg10.toFixed(4)} ± {row.ndcg10Std.toFixed(4)}
                           </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">
-                            {row.coveragePct.toFixed(2)}%
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                            {row.coveragePct.toFixed(2)}% ± {row.coverageStdPct.toFixed(2)}%
                           </td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">{row.diversity.toFixed(3)}</td>
-                          <td className="py-2.5 px-3 text-right text-slate-700">{row.novelty.toFixed(2)}</td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                            {row.diversity.toFixed(3)} ± {row.diversityStd.toFixed(3)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
+                            {row.novelty.toFixed(2)} ± {row.noveltyStd.toFixed(2)}
+                          </td>
                         </tr>
                       ))
                     )}
                   </tbody>
                 </table>
               </div>
-              <p className="text-[11px] text-slate-400 italic">
-                * RMSE và MAE càng thấp càng tốt; Precision@10, Recall@10, NDCG@10, Độ bao phủ, Độ đa dạng và Độ mới lạ càng cao càng tốt.
+              <p className="text-[12px] text-[var(--text-muted)]">
+                RMSE và MAE càng thấp càng tốt; P@10, R@10, NDCG@10, Độ bao phủ, Độ đa dạng và Độ mới lạ càng cao càng tốt
               </p>
             </div>
 
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">Quy ước thực nghiệm</h3>
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 text-xs space-y-1.5 text-slate-600">
-                <div>- Loại trừ các phim đã xem trong tập huấn luyện và kiểm định khỏi danh sách gợi ý top-k.</div>
-                <div>- Dữ liệu phân tách cố định: 70% huấn luyện, 10% kiểm định, 20% kiểm thử (seed 42).</div>
-                <div>- Ngưỡng phản hồi tích cực: điểm đánh giá từ 4.0 trở lên; độ mới lạ tính theo độ phổ biến trên tập huấn luyện.</div>
-                <div>- Lặp đánh giá trên 3 seed độc lập (0, 1, 2) và hiển thị thanh độ lệch chuẩn trên biểu đồ.</div>
-              </div>
+            <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-2.5">
+              <h2 className="text-[15px] font-medium text-[var(--text-primary)]">Quy ước thực nghiệm</h2>
+              <ul className="text-[13px] text-[var(--text-secondary)] space-y-1.5 list-disc pl-5">
+                <li>Loại trừ các phim đã xem trong tập huấn luyện và kiểm định khỏi danh sách gợi ý top-k.</li>
+                <li>Phân tách cố định 70% huấn luyện, 10% kiểm định, 20% kiểm thử (seed 42).</li>
+                <li>Ngưỡng phản hồi tích cực từ 4.0 sao trở lên; độ mới lạ tính theo độ phổ biến trên tập huấn luyện.</li>
+                <li>Đánh giá lặp trên 3 seed độc lập (0, 1, 2) và hiển thị thanh độ lệch chuẩn trên biểu đồ.</li>
+              </ul>
             </div>
           </div>
         )}

@@ -1,0 +1,843 @@
+{
+  "global_mf": {
+    "criterion": "val_NDCG@10",
+    "grid": {
+      "n_factors": [
+        16,
+        32,
+        64
+      ],
+      "reg": [
+        0.02,
+        0.05,
+        0.1
+      ],
+      "lr": [
+        0.005,
+        0.01
+      ]
+    },
+    "max_epochs": 60,
+    "patience": 3,
+    "early_stopping_metric": "val_RMSE",
+    "random_state": 0,
+    "k": 10,
+    "protocol": "fit on train, early stopping and selection on val; evaluate() with exclusion=train, popularity=train",
+    "round1": {
+      "n_configs_in_grid": 18,
+      "n_skipped_already_run": 0,
+      "n_run": 18,
+      "n_diverged": 0,
+      "diverged": [],
+      "total_seconds": 216.2,
+      "run_date": "2026-11-29T12:26:22"
+    },
+    "n_configs": 18,
+    "total_seconds": 216.2,
+    "run_date": "2026-11-29T12:26:22",
+    "best_by_val_NDCG@10": {
+      "round": 2,
+      "n_factors": 16,
+      "reg": 0.005,
+      "lr": 0.01,
+      "epochs_used": 13,
+      "val_metrics": {
+        "val_RMSE": 0.8862155807984923,
+        "val_MAE": 0.6930216664992037,
+        "val_P@10": 0.0383924029167373,
+        "val_R@10": 0.0444818016890673,
+        "val_NDCG@10": 0.0519024701453044
+      },
+      "edge_of_grid": [
+        "reg=0.005 (min of grid)"
+      ]
+    },
+    "best_by_val_RMSE": {
+      "round": 1,
+      "n_factors": 64,
+      "reg": 0.05,
+      "lr": 0.005,
+      "epochs_used": 46,
+      "val_metrics": {
+        "val_RMSE": 0.862903471535814,
+        "val_MAE": 0.6777921478735458,
+        "val_P@10": 0.033610310327285,
+        "val_R@10": 0.0404344150833756,
+        "val_NDCG@10": 0.0437845131330744
+      },
+      "edge_of_grid": [
+        "n_factors=64 (max of grid)",
+        "lr=0.005 (min of grid)"
+      ]
+    },
+    "grid_combined": {
+      "n_factors": [
+        8,
+        16,
+        32,
+        64
+      ],
+      "reg": [
+        0.005,
+        0.01,
+        0.02,
+        0.05,
+        0.1
+      ],
+      "lr": [
+        0.005,
+        0.01,
+        0.02
+      ]
+    },
+    "warnings": [
+      {
+        "edge_of_grid": [
+          "reg=0.005 (min of grid)"
+        ],
+        "for": "best_by_val_NDCG@10"
+      },
+      {
+        "edge_of_grid": [
+          "n_factors=64 (max of grid)",
+          "lr=0.005 (min of grid)"
+        ],
+        "for": "best_by_val_RMSE"
+      },
+      {
+        "edge_of_grid": [
+          "reg=0.005 (min of grid)"
+        ],
+        "for": "final"
+      }
+    ],
+    "updated_at": "2026-11-29T12:32:26",
+    "grid_round2": {
+      "n_factors": [
+        8,
+        16,
+        32
+      ],
+      "reg": [
+        0.005,
+        0.01,
+        0.02
+      ],
+      "lr": [
+        0.005,
+        0.01,
+        0.02
+      ]
+    },
+    "round2": {
+      "n_configs_in_grid": 27,
+      "n_skipped_already_run": 4,
+      "n_run": 23,
+      "n_diverged": 0,
+      "diverged": [],
+      "total_seconds": 221.7,
+      "run_date": "2026-11-29T12:30:04"
+    },
+    "seed_selection": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "top_n": 5,
+      "candidates_from": "top-5 by single-seed (seed 0) val_NDCG@10 over all rounds",
+      "std_ddof": 1,
+      "results": [
+        {
+          "n_factors": 16,
+          "reg": 0.005,
+          "lr": 0.01,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "diverged_seeds": [],
+          "epochs_used_per_seed": [
+            13,
+            15,
+            14
+          ],
+          "epochs_used_median": 14,
+          "val_NDCG@10_mean": 0.05346154394641587,
+          "val_NDCG@10_std": 0.0014091775137648637,
+          "val_P@10_mean": 0.039669888643943246,
+          "val_P@10_std": 0.0013344307325558569,
+          "val_RMSE_mean": 0.886187833623254,
+          "val_RMSE_std": 0.0011624586307300336,
+          "epochs_used_mean": 14.0,
+          "epochs_used_std": 1.0,
+          "rank": 1
+        },
+        {
+          "n_factors": 16,
+          "reg": 0.005,
+          "lr": 0.005,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "diverged_seeds": [],
+          "epochs_used_per_seed": [
+            25,
+            28,
+            27
+          ],
+          "epochs_used_median": 27,
+          "val_NDCG@10_mean": 0.05248090830480163,
+          "val_NDCG@10_std": 0.0014204887447921638,
+          "val_P@10_mean": 0.03930812277429201,
+          "val_P@10_std": 0.0013663379398666236,
+          "val_RMSE_mean": 0.8870453131965356,
+          "val_RMSE_std": 0.0010451756235225935,
+          "epochs_used_mean": 26.666666666666668,
+          "epochs_used_std": 1.5275252316519468,
+          "rank": 2
+        },
+        {
+          "n_factors": 16,
+          "reg": 0.01,
+          "lr": 0.01,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "diverged_seeds": [],
+          "epochs_used_per_seed": [
+            16,
+            17,
+            14
+          ],
+          "epochs_used_median": 16,
+          "val_NDCG@10_mean": 0.05143122021114207,
+          "val_NDCG@10_std": 0.0017089658301255276,
+          "val_P@10_mean": 0.038714600644395455,
+          "val_P@10_std": 0.0012336125812767997,
+          "val_RMSE_mean": 0.882122507968389,
+          "val_RMSE_std": 0.001015981840914381,
+          "epochs_used_mean": 15.666666666666666,
+          "epochs_used_std": 1.5275252316519468,
+          "rank": 3
+        },
+        {
+          "n_factors": 8,
+          "reg": 0.005,
+          "lr": 0.005,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "diverged_seeds": [],
+          "epochs_used_per_seed": [
+            45,
+            50,
+            52
+          ],
+          "epochs_used_median": 50,
+          "val_NDCG@10_mean": 0.05030221223449317,
+          "val_NDCG@10_std": 0.0021262607389308553,
+          "val_P@10_mean": 0.03731841049121022,
+          "val_P@10_std": 0.001276384748194697,
+          "val_RMSE_mean": 0.8750572258140945,
+          "val_RMSE_std": 0.000805924965881955,
+          "epochs_used_mean": 49.0,
+          "epochs_used_std": 3.605551275463989,
+          "rank": 4
+        },
+        {
+          "n_factors": 8,
+          "reg": 0.005,
+          "lr": 0.02,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "diverged_seeds": [],
+          "epochs_used_per_seed": [
+            12,
+            14,
+            14
+          ],
+          "epochs_used_median": 14,
+          "val_NDCG@10_mean": 0.04801777230570464,
+          "val_NDCG@10_std": 0.002350241518538528,
+          "val_P@10_mean": 0.03535130857498162,
+          "val_P@10_std": 0.0016026966641492517,
+          "val_RMSE_mean": 0.8769813876080349,
+          "val_RMSE_std": 0.0009830968422224022,
+          "epochs_used_mean": 13.333333333333334,
+          "epochs_used_std": 1.1547005383792517,
+          "rank": 5
+        }
+      ],
+      "rank1_minus_rank2": 0.0009806356416142414,
+      "rank1_std": 0.0014091775137648637,
+      "within_seed_noise": true,
+      "total_seconds": 142.3,
+      "run_date": "2026-11-29T12:32:26"
+    },
+    "within_seed_noise": true,
+    "final": {
+      "n_factors": 16,
+      "reg": 0.005,
+      "lr": 0.01,
+      "epochs_used": 14,
+      "epochs_used_per_seed": [
+        13,
+        15,
+        14
+      ],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "val_metrics_mean_std": {
+        "val_NDCG@10": {
+          "mean": 0.05346154394641587,
+          "std": 0.0014091775137648637
+        },
+        "val_P@10": {
+          "mean": 0.039669888643943246,
+          "std": 0.0013344307325558569
+        },
+        "val_RMSE": {
+          "mean": 0.886187833623254,
+          "std": 0.0011624586307300336
+        }
+      },
+      "selected_by": "highest mean val_NDCG@10 over seeds [0, 1, 2] among the top-5 single-seed configs",
+      "within_seed_noise": true,
+      "edge_of_grid": [
+        "reg=0.005 (min of grid)"
+      ]
+    },
+    "selection_rule": "highest mean val_NDCG@10 over seeds [0, 1, 2] among the top-5 single-seed configs"
+  },
+  "cluster_aware_mf": {
+    "model": "ClusterAwareMF",
+    "shared_params": "ONE (n_factors, reg, lr) shared by every cluster model",
+    "clustering": "KMeans k=5 on l1-normalised user genre profiles from train (as src/train.py), random_state = seed",
+    "fallback": {
+      "rule": "cluster with < 100 train ratings -> no own model; user/item unknown to the cluster model -> global model",
+      "global_mf": {
+        "n_factors": 16,
+        "reg": 0.005,
+        "lr": 0.01,
+        "epochs_used": 14
+      },
+      "note": "fallback Global MF = tuning.json global_mf.final trained for fixed epochs_used"
+    },
+    "early_stopping": "each cluster model on val RMSE of the users in that cluster",
+    "criterion": "val_NDCG@10",
+    "grid": {
+      "n_factors": [
+        8,
+        16,
+        32
+      ],
+      "reg": [
+        0.005,
+        0.01,
+        0.02,
+        0.05
+      ],
+      "lr": [
+        0.005,
+        0.01
+      ]
+    },
+    "grid_seed": 0,
+    "max_epochs": 60,
+    "patience": 3,
+    "protocol": "fit on train, early stopping and selection on val; evaluate() with exclusion=train, popularity=train",
+    "best_by_val_NDCG@10_seed0": {
+      "n_factors": 32,
+      "reg": 0.005,
+      "lr": 0.005,
+      "epochs_used": "18|20|18|18|18",
+      "epochs_max": 20,
+      "n_cluster_models": 5,
+      "val_RMSE": 0.9082473192141987,
+      "val_MAE": 0.7143881816179618,
+      "val_P@10": 0.03764626081058165,
+      "val_R@10": 0.04343387524263352,
+      "val_NDCG@10": 0.05021641075618667
+    },
+    "best_by_val_RMSE_seed0": {
+      "n_factors": 32,
+      "reg": 0.05,
+      "lr": 0.005,
+      "epochs_used": "41|39|46|38|40",
+      "epochs_max": 46,
+      "n_cluster_models": 5,
+      "val_RMSE": 0.8870612477202436,
+      "val_MAE": 0.697212413776505,
+      "val_P@10": 0.03232151941665253,
+      "val_R@10": 0.03672958516782869,
+      "val_NDCG@10": 0.04204224802338639
+    },
+    "seed_selection": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "top_n": 3,
+      "std_ddof": 1,
+      "results": [
+        {
+          "n_factors": 32,
+          "reg": 0.005,
+          "lr": 0.005,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "epochs_used_per_seed": [
+            "18|20|18|18|18",
+            "17|19|18|18|16",
+            "18|17|18|16|20"
+          ],
+          "val_NDCG@10_mean": 0.04830412538174334,
+          "val_NDCG@10_std": 0.0016755191100232736,
+          "val_P@10_mean": 0.036131366231417106,
+          "val_P@10_std": 0.0013332449709167868,
+          "val_R@10_mean": 0.04141372818878963,
+          "val_R@10_std": 0.0019499945810966847,
+          "val_RMSE_mean": 0.908928903416362,
+          "val_RMSE_std": 0.0010757041020035827,
+          "rank": 1
+        },
+        {
+          "n_factors": 32,
+          "reg": 0.005,
+          "lr": 0.01,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "epochs_used_per_seed": [
+            "9|10|9|9|9",
+            "9|10|9|10|9",
+            "9|8|9|9|12"
+          ],
+          "val_NDCG@10_mean": 0.04791191846250071,
+          "val_NDCG@10_std": 0.0008682675323164367,
+          "val_P@10_mean": 0.03587699960431858,
+          "val_P@10_std": 0.0008617375603447544,
+          "val_R@10_mean": 0.04123463423336337,
+          "val_R@10_std": 0.0008439452738394441,
+          "val_RMSE_mean": 0.9085699813565972,
+          "val_RMSE_std": 0.0009637017051622445,
+          "rank": 2
+        },
+        {
+          "n_factors": 32,
+          "reg": 0.01,
+          "lr": 0.01,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "epochs_used_per_seed": [
+            "11|10|10|10|10",
+            "9|10|10|10|9",
+            "10|9|9|9|13"
+          ],
+          "val_NDCG@10_mean": 0.04683221353320564,
+          "val_NDCG@10_std": 0.0021321068304140435,
+          "val_P@10_mean": 0.035356961166694935,
+          "val_P@10_std": 0.0016535352542986525,
+          "val_R@10_mean": 0.04007925427176809,
+          "val_R@10_std": 0.002104425640800811,
+          "val_RMSE_mean": 0.9056699749041951,
+          "val_RMSE_std": 0.0007997505564203789,
+          "rank": 3
+        }
+      ],
+      "rank1_minus_rank2": 0.0003922069192426325,
+      "rank1_std": 0.0016755191100232736,
+      "within_seed_noise": true
+    },
+    "final": {
+      "n_factors": 32,
+      "reg": 0.005,
+      "lr": 0.005,
+      "cluster_epochs_used_per_seed": {
+        "0": "18|20|18|18|18",
+        "1": "17|19|18|18|16",
+        "2": "18|17|18|16|20"
+      },
+      "epochs_used": 20,
+      "val_metrics_mean_std": {
+        "val_NDCG@10": {
+          "mean": 0.04830412538174334,
+          "std": 0.0016755191100232736
+        },
+        "val_P@10": {
+          "mean": 0.036131366231417106,
+          "std": 0.0013332449709167868
+        },
+        "val_R@10": {
+          "mean": 0.04141372818878963,
+          "std": 0.0019499945810966847
+        },
+        "val_RMSE": {
+          "mean": 0.908928903416362,
+          "std": 0.0010757041020035827
+        }
+      },
+      "within_seed_noise": true,
+      "selected_by": "highest mean val_NDCG@10 over seeds [0, 1, 2] among the top-3 seed-0 configs",
+      "train_py_usage": "cluster models early-stop on val per cluster (max_epochs, patience); fallback = tuned global_mf",
+      "edge_of_grid": [
+        "n_factors=32 (max of grid)",
+        "reg=0.005 (min of grid)",
+        "lr=0.005 (min of grid)"
+      ]
+    },
+    "within_seed_noise": true,
+    "warnings": [
+      {
+        "edge_of_grid": [
+          "n_factors=32 (max of grid)",
+          "reg=0.005 (min of grid)",
+          "lr=0.005 (min of grid)"
+        ],
+        "for": "final"
+      }
+    ],
+    "diverged": [],
+    "seconds": {
+      "grid": 215.8,
+      "seeds": 81.9
+    },
+    "run_date": "2026-11-29T12:37:36"
+  },
+  "cluster_bias_mf": {
+    "model": "ClusterBiasMF (B1): r = mu + b_u + b_i + b_{c(u),i} + p_u.q_i",
+    "base_params": {
+      "n_factors": 16,
+      "reg": 0.005,
+      "lr": 0.01,
+      "source": "tuning.json global_mf.final"
+    },
+    "clustering": "KMeans k=5 on l1-normalised user genre profiles from train (as src/train.py), random_state = seed",
+    "criterion": "val_NDCG@10",
+    "grid": {
+      "lambda_c": [
+        0.005,
+        0.02,
+        0.05,
+        0.1,
+        0.5,
+        2.0
+      ]
+    },
+    "grid_seed": 0,
+    "max_epochs": 60,
+    "patience": 3,
+    "early_stopping_metric": "val_RMSE",
+    "protocol": "fit on train, early stopping and selection on val; evaluate() with exclusion=train, popularity=train",
+    "seed_selection": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "top_n": 2,
+      "std_ddof": 1,
+      "results": [
+        {
+          "lambda_c": 2.0,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "epochs_used_per_seed": [
+            "13",
+            "15",
+            "14"
+          ],
+          "val_NDCG@10_mean": 0.05325915804138295,
+          "val_NDCG@10_std": 0.001342944909161944,
+          "val_P@10_mean": 0.03938160646656492,
+          "val_P@10_std": 0.0010601435381556194,
+          "val_R@10_mean": 0.04526108346394344,
+          "val_R@10_std": 0.0015307808189364619,
+          "val_RMSE_mean": 0.8870689077613458,
+          "val_RMSE_std": 0.0012647104559374053,
+          "rank": 1
+        },
+        {
+          "lambda_c": 0.5,
+          "seeds": [
+            0,
+            1,
+            2
+          ],
+          "epochs_used_per_seed": [
+            "13",
+            "15",
+            "14"
+          ],
+          "val_NDCG@10_mean": 0.051065565415484813,
+          "val_NDCG@10_std": 0.0012255804790467148,
+          "val_P@10_mean": 0.03839805550845063,
+          "val_P@10_std": 0.0007693549029911332,
+          "val_R@10_mean": 0.04377901293602351,
+          "val_R@10_std": 0.0010933560780504073,
+          "val_RMSE_mean": 0.8883355241124476,
+          "val_RMSE_std": 0.001311215811691625,
+          "rank": 2
+        }
+      ],
+      "rank1_minus_rank2": 0.002193592625898133,
+      "rank1_std": 0.001342944909161944,
+      "within_seed_noise": false
+    },
+    "final": {
+      "lambda_c": 2.0,
+      "n_factors": 16,
+      "reg": 0.005,
+      "lr": 0.01,
+      "epochs_used": 14,
+      "epochs_used_per_seed": [
+        13,
+        15,
+        14
+      ],
+      "val_metrics_mean_std": {
+        "val_NDCG@10": {
+          "mean": 0.05325915804138295,
+          "std": 0.001342944909161944
+        },
+        "val_P@10": {
+          "mean": 0.03938160646656492,
+          "std": 0.0010601435381556194
+        },
+        "val_R@10": {
+          "mean": 0.04526108346394344,
+          "std": 0.0015307808189364619
+        },
+        "val_RMSE": {
+          "mean": 0.8870689077613458,
+          "std": 0.0012647104559374053
+        }
+      },
+      "within_seed_noise": false,
+      "selected_by": "highest mean val_NDCG@10 over seeds [0, 1, 2] among the top-2 seed-0 lambda_c",
+      "train_py_usage": "fixed epochs_used (median over seeds), no early stopping",
+      "edge_of_grid": [
+        "lambda_c=2.0 (max of grid)"
+      ]
+    },
+    "h2": {
+      "question": "does b_{c,i} lower val RMSE vs Global MF (same base params)?",
+      "cluster_bias_mf_val_RMSE": {
+        "mean": 0.8870689077613458,
+        "std": 0.0012647104559374053
+      },
+      "global_mf_val_RMSE": {
+        "mean": 0.886187833623254,
+        "std": 0.0011624586307300336
+      },
+      "cluster_bias_mf_val_NDCG@10": {
+        "mean": 0.05325915804138295,
+        "std": 0.001342944909161944
+      },
+      "global_mf_val_NDCG@10": {
+        "mean": 0.05346154394641587,
+        "std": 0.0014091775137648637
+      },
+      "rmse_by_lambda_c_seed0": {
+        "0.005": 0.8905609322182352,
+        "0.02": 0.8904284271009124,
+        "0.05": 0.8901937323247527,
+        "0.1": 0.8898696596671559,
+        "0.5": 0.888501269826158,
+        "2.0": 0.8872078691498234
+      }
+    },
+    "within_seed_noise": false,
+    "warnings": [
+      {
+        "edge_of_grid": [
+          "lambda_c=2.0 (max of grid)"
+        ],
+        "for": "final"
+      }
+    ],
+    "diverged": [],
+    "seconds": {
+      "grid": 57.3,
+      "seeds": 56.8
+    },
+    "run_date": "2026-11-29T12:39:30"
+  },
+  "cluster_popularity": {
+    "model": "ClusterPopularityModel (B2): w * cluster like-share + (1 - w) * global like-share",
+    "clustering": "KMeans k=5 on l1-normalised user genre profiles from train (as src/train.py), random_state = seed",
+    "criterion": "val_NDCG@10",
+    "grid": {
+      "w": [
+        0.0,
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ]
+    },
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "protocol": "fit on train, early stopping and selection on val; evaluate() with exclusion=train, popularity=train",
+    "results": [
+      {
+        "w": 1.0,
+        "seeds": [
+          0,
+          1,
+          2
+        ],
+        "val_NDCG@10_mean": 0.11551911641252029,
+        "val_NDCG@10_std": 0.00010504336178712881,
+        "val_P@10_mean": 0.08127296365383528,
+        "val_P@10_std": 3.530042393531865e-05,
+        "val_R@10_mean": 0.10658165784331537,
+        "val_R@10_std": 9.909109061404629e-05,
+        "val_RMSE_mean": 0.9835119575064345,
+        "val_RMSE_std": 0.0,
+        "rank": 1
+      },
+      {
+        "w": 0.75,
+        "seeds": [
+          0,
+          1,
+          2
+        ],
+        "val_NDCG@10_mean": 0.1154225655304884,
+        "val_NDCG@10_std": 4.4115473894055914e-05,
+        "val_P@10_mean": 0.0804137697134136,
+        "val_P@10_std": 5.087332541970496e-05,
+        "val_R@10_mean": 0.10706133132441524,
+        "val_R@10_std": 0.00022811596973120637,
+        "val_RMSE_mean": 0.9835119575064345,
+        "val_RMSE_std": 0.0,
+        "rank": 2
+      },
+      {
+        "w": 0.5,
+        "seeds": [
+          0,
+          1,
+          2
+        ],
+        "val_NDCG@10_mean": 0.11307584712554752,
+        "val_NDCG@10_std": 9.695864468077616e-05,
+        "val_P@10_mean": 0.07824882708721949,
+        "val_P@10_std": 3.530042393531643e-05,
+        "val_R@10_mean": 0.10299894248932451,
+        "val_R@10_std": 0.00014409560830349667,
+        "val_RMSE_mean": 0.9835119575064345,
+        "val_RMSE_std": 0.0,
+        "rank": 3
+      },
+      {
+        "w": 0.25,
+        "seeds": [
+          0,
+          1,
+          2
+        ],
+        "val_NDCG@10_mean": 0.10533408068121819,
+        "val_NDCG@10_std": 0.000110466659349941,
+        "val_P@10_mean": 0.07508902831948448,
+        "val_P@10_std": 5.8743456251276183e-05,
+        "val_R@10_mean": 0.09912881704777805,
+        "val_R@10_std": 0.0002102836891685453,
+        "val_RMSE_mean": 0.9835119575064345,
+        "val_RMSE_std": 0.0,
+        "rank": 4
+      },
+      {
+        "w": 0.0,
+        "seeds": [
+          0,
+          1,
+          2
+        ],
+        "val_NDCG@10_mean": 0.09336218852578589,
+        "val_NDCG@10_std": 0.0,
+        "val_P@10_mean": 0.06850941156520264,
+        "val_P@10_std": 0.0,
+        "val_R@10_mean": 0.0867026952806637,
+        "val_R@10_std": 1.6996749443881478e-17,
+        "val_RMSE_mean": 0.9835119575064345,
+        "val_RMSE_std": 0.0,
+        "rank": 5
+      }
+    ],
+    "rank1_minus_rank2": 9.655088203189277e-05,
+    "rank1_std": 0.00010504336178712881,
+    "final": {
+      "w": 1.0,
+      "val_metrics_mean_std": {
+        "val_NDCG@10": {
+          "mean": 0.11551911641252029,
+          "std": 0.00010504336178712881
+        },
+        "val_P@10": {
+          "mean": 0.08127296365383528,
+          "std": 3.530042393531865e-05
+        },
+        "val_R@10": {
+          "mean": 0.10658165784331537,
+          "std": 9.909109061404629e-05
+        },
+        "val_RMSE": {
+          "mean": 0.9835119575064345,
+          "std": 0.0
+        }
+      },
+      "within_seed_noise": true,
+      "selected_by": "highest mean val_NDCG@10 over seeds [0, 1, 2]",
+      "train_py_usage": "fit on train with the seed's clustering"
+    },
+    "within_seed_noise": true,
+    "reference": {
+      "w": 0.75,
+      "val_NDCG@10": 0.115,
+      "source": "team plan (approximate)",
+      "ours_mean": 0.1154225655304884,
+      "ours_std": 4.4115473894055914e-05
+    },
+    "warnings": [
+      {
+        "boundary": [
+          "w=1.0 is a bound of [0, 1] (cannot be extended)"
+        ],
+        "for": "final"
+      }
+    ],
+    "seconds": 17.4,
+    "run_date": "2026-11-29T12:39:47"
+  }
+}

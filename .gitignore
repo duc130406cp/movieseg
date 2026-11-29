@@ -30,8 +30,9 @@ ENV/
 # Data and Cache (do not track large datasets)
 data/*
 
-# Model artifacts
+# Model artifacts (commit ready-to-run models/artifacts/; ignore local/scratch folders)
 models/*
+!models/artifacts/
 
 # Results and logs
 results/*
