@@ -1,0 +1,395 @@
+"""Fetch Vietnamese and theatrical movies from TMDB API for offline serving (TV4).
+
+Usage:
+    python -m src.fetch_tmdb --out models/artifacts/vn_movies.json
+
+Reads TMDB_READ_TOKEN (preferred Bearer token) or TMDB_API_KEY from `.env` or
+environment variables. Applies the official TMDB -> MovieLens genre mapping
+verified by `src.check_genre_mapping` and exports ~1,500-2,000 movies to
+`models/artifacts/vn_movies.json` for 100% offline demo serving.
+"""
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import time
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+import requests
+
+from src.check_genre_mapping import REFERENCE_MAPPING, TMDB_GENRES
+
+TMDB_API_BASE = "https://api.themoviedb.org/3"
+TMDB_IMG_BASE = "https://image.tmdb.org/t/p/w342"
+TMDB_MOVIE_ID_OFFSET = 1_000_000
+TMDB_ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+
+STATUS_PRIORITY = {
+    "now_showing": 0,
+    "coming_soon": 1,
+    "catalog": 2,
+}
+
+
+def load_dotenv(env_path: Path = Path(".env")) -> None:
+    """Load KEY=VALUE pairs from a `.env` file without overriding existing env vars."""
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def get_tmdb_auth(env_path: Path = Path(".env")) -> Tuple[Dict[str, str], Optional[str]]:
+    """Return (headers, api_key) for TMDB v3 requests."""
+    load_dotenv(env_path)
+    bearer = (os.getenv("TMDB_READ_TOKEN") or os.getenv("TMDB_BEARER_TOKEN") or "").strip()
+    api_key = os.getenv("TMDB_API_KEY", "").strip() or None
+    if not bearer and not api_key:
+        raise RuntimeError(
+            "Missing TMDB credentials. Set TMDB_READ_TOKEN or TMDB_API_KEY in .env or environment."
+        )
+    headers = {"accept": "application/json"}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    return headers, api_key
+
+
+def map_tmdb_genres(genre_ids: Iterable[Any]) -> Tuple[List[str], List[str]]:
+    """Map TMDB genre IDs (or names) to (movielens_genres, tmdb_genres)."""
+    tmdb_names: List[str] = []
+    for raw in genre_ids or []:
+        if isinstance(raw, int):
+            name = TMDB_GENRES.get(raw)
+        elif isinstance(raw, str) and raw.isdigit():
+            name = TMDB_GENRES.get(int(raw))
+        elif isinstance(raw, str) and raw in REFERENCE_MAPPING:
+            name = raw
+        else:
+            name = None
+        if name and name not in tmdb_names:
+            tmdb_names.append(name)
+
+    ml_names = sorted({REFERENCE_MAPPING[g] for g in tmdb_names if REFERENCE_MAPPING.get(g) is not None})
+    return ml_names, sorted(tmdb_names)
+
+
+def format_title_with_year(title: str, release_date: str) -> str:
+    clean = " ".join((title or "").split()).strip()
+    if not clean:
+        return ""
+    year = (release_date or "")[:4]
+    if len(year) == 4 and year.isdigit() and not clean.endswith(f"({year})"):
+        return f"{clean} ({year})"
+    return clean
+
+
+def normalize_tmdb_movie(
+    raw: Mapping[str, Any],
+    release_status: str,
+    fetched_at: str,
+) -> Optional[Dict[str, Any]]:
+    """Normalize a raw TMDB movie payload; returns None if missing poster, title, or ML genres."""
+    tmdb_id = raw.get("id")
+    if tmdb_id is None:
+        return None
+    tmdb_id = int(tmdb_id)
+
+    poster_path = (raw.get("poster_path") or "").strip()
+    if not poster_path:
+        return None
+
+    ml_genres, tmdb_genres = map_tmdb_genres(raw.get("genre_ids") or [])
+    if not ml_genres:
+        return None
+
+    release_date = str(raw.get("release_date") or "").strip()
+    raw_title = str(raw.get("title") or raw.get("original_title") or "").strip()
+    original_title = str(raw.get("original_title") or raw_title).strip()
+    title = format_title_with_year(raw_title, release_date)
+    if not title:
+        return None
+
+    original_language = str(raw.get("original_language") or "").strip().lower()
+    overview = " ".join(str(raw.get("overview") or "").split())
+    if len(overview) > 220:
+        overview = overview[:217].rstrip() + "..."
+
+    return {
+        "movie_id": TMDB_MOVIE_ID_OFFSET + tmdb_id,
+        "tmdb_id": tmdb_id,
+        "title": title,
+        "original_title": original_title,
+        "original_language": original_language,
+        "genres": ml_genres,
+        "tmdb_genres": tmdb_genres,
+        "release_date": release_date,
+        "release_status": release_status,
+        "is_vietnamese": original_language == "vi",
+        "vote_average": round(float(raw.get("vote_average") or 0.0), 2),
+        "vote_count": int(raw.get("vote_count") or 0),
+        "popularity": round(float(raw.get("popularity") or 0.0), 3),
+        "poster_url": f"{TMDB_IMG_BASE}{poster_path}",
+        "overview": overview,
+        "source": "tmdb",
+        "fetched_at": fetched_at,
+    }
+
+
+def _request_json(
+    session: requests.Session,
+    endpoint: str,
+    headers: Dict[str, str],
+    api_key: Optional[str],
+    params: Dict[str, Any],
+    timeout: float = 12.0,
+    max_retries: int = 3,
+) -> Dict[str, Any]:
+    url = f"{TMDB_API_BASE}{endpoint}"
+    req_params = dict(params)
+    if api_key and "Authorization" not in headers:
+        req_params["api_key"] = api_key
+
+    last_exc: Optional[Exception] = None
+    for attempt in range(max_retries):
+        try:
+            resp = session.get(url, headers=headers, params=req_params, timeout=timeout)
+            if resp.status_code == 200:
+                return resp.json()
+            if resp.status_code in (429, 500, 502, 503, 504):
+                retry_after = float(resp.headers.get("Retry-After", 1.0 + attempt))
+                time.sleep(min(retry_after, 5.0))
+                continue
+            raise RuntimeError(f"TMDB API error {resp.status_code} on {endpoint}: {resp.text[:200]}")
+        except requests.RequestException as exc:
+            last_exc = exc
+            time.sleep(1.0 + attempt)
+    raise RuntimeError(f"TMDB request failed for {endpoint}: {last_exc}")
+
+
+def _fetch_paginated(
+    session: requests.Session,
+    endpoint: str,
+    headers: Dict[str, str],
+    api_key: Optional[str],
+    base_params: Dict[str, Any],
+    max_pages: int,
+    target_valid: Optional[int] = None,
+    existing_ids: Optional[set] = None,
+) -> List[Dict[str, Any]]:
+    collected: List[Dict[str, Any]] = []
+    seen_local = set()
+    valid_count = 0
+    page = 1
+    total_pages = max_pages
+
+    while page <= min(max_pages, total_pages):
+        payload = _request_json(
+            session,
+            endpoint,
+            headers=headers,
+            api_key=api_key,
+            params={**base_params, "page": page},
+        )
+        total_pages = int(payload.get("total_pages") or 1)
+        results = payload.get("results") or []
+        if not results:
+            break
+
+        for item in results:
+            tid = item.get("id")
+            if tid is None or tid in seen_local:
+                continue
+            seen_local.add(tid)
+            collected.append(item)
+            if target_valid is not None:
+                if existing_ids is not None and int(tid) in existing_ids:
+                    continue
+                ml_genres, _ = map_tmdb_genres(item.get("genre_ids") or [])
+                if ml_genres and (item.get("poster_path") or "").strip():
+                    valid_count += 1
+                    if valid_count >= target_valid:
+                        return collected
+        page += 1
+
+    return collected
+
+
+def merge_movie_records(
+    buckets: Sequence[Tuple[str, Sequence[Mapping[str, Any]]]],
+    fetched_at: str,
+) -> List[Dict[str, Any]]:
+    """Merge and deduplicate normalized movies, prioritizing now_showing > coming_soon > catalog."""
+    by_id: Dict[int, Dict[str, Any]] = {}
+    for status, raw_items in buckets:
+        for raw in raw_items:
+            normalized = normalize_tmdb_movie(raw, release_status=status, fetched_at=fetched_at)
+            if normalized is None:
+                continue
+            tid = normalized["tmdb_id"]
+            existing = by_id.get(tid)
+            if existing is None:
+                by_id[tid] = normalized
+            else:
+                if STATUS_PRIORITY[status] < STATUS_PRIORITY[existing["release_status"]]:
+                    existing["release_status"] = status
+                if not existing["overview"] and normalized["overview"]:
+                    existing["overview"] = normalized["overview"]
+                if normalized["is_vietnamese"]:
+                    existing["is_vietnamese"] = True
+
+    movies = list(by_id.values())
+    movies.sort(
+        key=lambda m: (
+            STATUS_PRIORITY.get(m["release_status"], 9),
+            -float(m["popularity"]),
+            int(m["tmdb_id"]),
+        )
+    )
+    return movies
+
+
+def fetch_vn_movies(
+    out_path: Path = Path("models/artifacts/vn_movies.json"),
+    env_path: Path = Path(".env"),
+    vn_limit: int = 450,
+    theatrical_limit: int = 1000,
+    now_playing_max_pages: int = 10,
+    upcoming_max_pages: int = 10,
+) -> Dict[str, Any]:
+    """Fetch VN now_playing, upcoming, Vietnamese movies, and 2001+ VN theatrical releases."""
+    headers, api_key = get_tmdb_auth(env_path)
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    with requests.Session() as session:
+        print("Fetching TMDB movie/now_playing (region=VN)...", flush=True)
+        now_playing_raw = _fetch_paginated(
+            session,
+            "/movie/now_playing",
+            headers=headers,
+            api_key=api_key,
+            base_params={"region": "VN", "language": "vi-VN"},
+            max_pages=now_playing_max_pages,
+        )
+        print(f"  now_playing raw: {len(now_playing_raw)}", flush=True)
+
+        print("Fetching TMDB movie/upcoming (region=VN)...", flush=True)
+        upcoming_raw = _fetch_paginated(
+            session,
+            "/movie/upcoming",
+            headers=headers,
+            api_key=api_key,
+            base_params={"region": "VN", "language": "vi-VN"},
+            max_pages=upcoming_max_pages,
+        )
+        print(f"  upcoming raw: {len(upcoming_raw)}", flush=True)
+
+        existing_ids = {int(m["id"]) for m in now_playing_raw + upcoming_raw if m.get("id") is not None}
+
+        print(f"Fetching top ~{vn_limit} Vietnamese movies (with_original_language=vi)...", flush=True)
+        vn_raw = _fetch_paginated(
+            session,
+            "/discover/movie",
+            headers=headers,
+            api_key=api_key,
+            base_params={
+                "with_original_language": "vi",
+                "language": "vi-VN",
+                "include_adult": "false",
+                "sort_by": "popularity.desc",
+            },
+            max_pages=50,
+            target_valid=vn_limit,
+            existing_ids=existing_ids,
+        )
+        print(f"  vietnamese raw: {len(vn_raw)}", flush=True)
+
+        existing_ids.update(int(m["id"]) for m in vn_raw if m.get("id") is not None)
+
+        print(f"Fetching top ~{theatrical_limit} VN theatrical releases (2001+)...", flush=True)
+        theatrical_raw = _fetch_paginated(
+            session,
+            "/discover/movie",
+            headers=headers,
+            api_key=api_key,
+            base_params={
+                "region": "VN",
+                "with_release_type": "3",
+                "primary_release_date.gte": "2001-01-01",
+                "language": "vi-VN",
+                "include_adult": "false",
+                "sort_by": "popularity.desc",
+            },
+            max_pages=80,
+            target_valid=theatrical_limit,
+            existing_ids=existing_ids,
+        )
+        print(f"  theatrical 2001+ raw: {len(theatrical_raw)}", flush=True)
+
+    movies = merge_movie_records(
+        [
+            ("now_showing", now_playing_raw),
+            ("coming_soon", upcoming_raw),
+            ("catalog", vn_raw),
+            ("catalog", theatrical_raw),
+        ],
+        fetched_at=fetched_at,
+    )
+
+    counts_by_status = {
+        status: sum(1 for m in movies if m["release_status"] == status)
+        for status in ("now_showing", "coming_soon", "catalog")
+    }
+    n_vietnamese = sum(1 for m in movies if m["is_vietnamese"])
+
+    payload = {
+        "meta": {
+            "source": "tmdb",
+            "region": "VN",
+            "fetched_at": fetched_at,
+            "n_movies": len(movies),
+            "counts_by_status": counts_by_status,
+            "n_vietnamese": n_vietnamese,
+            "tmdb_movie_id_offset": TMDB_MOVIE_ID_OFFSET,
+            "tmdb_attribution": TMDB_ATTRIBUTION,
+        },
+        "movies": movies,
+    }
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    size_kb = out_path.stat().st_size / 1024
+    print(
+        f"Saved {len(movies)} movies ({size_kb:.1f} KB) to {out_path} | "
+        f"statuses={counts_by_status}, vietnamese={n_vietnamese}",
+        flush=True,
+    )
+    return payload
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Fetch VN theatrical & Vietnamese movies from TMDB API.")
+    parser.add_argument("--out", type=Path, default=Path("models/artifacts/vn_movies.json"))
+    parser.add_argument("--env", type=Path, default=Path(".env"))
+    parser.add_argument("--vn-limit", type=int, default=450)
+    parser.add_argument("--theatrical-limit", type=int, default=1000)
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    fetch_vn_movies(
+        out_path=args.out,
+        env_path=args.env,
+        vn_limit=args.vn_limit,
+        theatrical_limit=args.theatrical_limit,
+    )

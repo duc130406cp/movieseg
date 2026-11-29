@@ -57,16 +57,31 @@ def _fetch_one(
     return movie_id, None
 
 
+def _load_dotenv(env_path: Path = Path(".env")) -> None:
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
 def fetch_posters(
-    models_dir: Path = Path("models/v2"),
+    models_dir: Path = Path("models/artifacts"),
     processed_dir: Path = Path("data/processed"),
     limit: int = 300,
     max_workers: int = 8,
 ) -> Dict[str, str]:
-    bearer = os.getenv("TMDB_BEARER_TOKEN", "").strip()
+    _load_dotenv()
+    bearer = (os.getenv("TMDB_READ_TOKEN") or os.getenv("TMDB_BEARER_TOKEN") or "").strip()
     api_key = os.getenv("TMDB_API_KEY", "").strip() or None
     if not bearer and not api_key:
-        raise RuntimeError("Set TMDB_BEARER_TOKEN or TMDB_API_KEY in environment variables.")
+        raise RuntimeError("Set TMDB_READ_TOKEN (or TMDB_BEARER_TOKEN) or TMDB_API_KEY in .env or environment variables.")
 
     headers = {"accept": "application/json"}
     if bearer:
