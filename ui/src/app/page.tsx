@@ -236,7 +236,7 @@ export default function Home() {
   }, [activeTab, edaData]);
 
   useEffect(() => {
-    if (activeTab === "clusters" && !clustersSummary) {
+    if ((activeTab === "clusters" || activeTab === "rules") && !clustersSummary) {
       setLoadingClusters(true);
       fetch(`${API_BASE}/clusters`)
         .then((res) => (res.ok ? res.json() : null))
@@ -854,11 +854,13 @@ export default function Home() {
                     className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white"
                   >
                     <option value="all">Toàn bộ dữ liệu</option>
-                    <option value="0">Cụm 0 - Hành động và Viễn tưởng</option>
-                    <option value="1">Cụm 1 - Khán giả đại chúng</option>
-                    <option value="2">Cụm 2 - Hài hước và Lãng mạn</option>
-                    <option value="3">Cụm 3 - Chính kịch và Tình cảm</option>
-                    <option value="4">Cụm 4 - Kinh dị và Giật gân</option>
+                    {(clustersSummary?.clusters || [0, 1, 2, 3, 4].map((id) => ({ cluster_id: id, top_genres: "" }))).map(
+                      (c) => (
+                        <option key={c.cluster_id} value={String(c.cluster_id)}>
+                          Cụm {c.cluster_id} - {getClusterLabel(c.cluster_id, c.top_genres)}
+                        </option>
+                      )
+                    )}
                   </select>
                 </div>
                 <div>

@@ -35,7 +35,7 @@ from src.significance import ALPHA, BOOTSTRAP_SEED, N_BOOTSTRAP, average_over_se
 
 RANKING_METRICS = ("P@10", "R@10", "NDCG@10")
 DIFF_METRICS = ("P@10", "NDCG@10")
-RATING_MODELS = ("baseline", "global_mf", "cluster_aware_mf", "cluster_bias_mf", "itemcf")
+RATING_MODELS = ("baseline", "global_mf", "cluster_aware_mf", "cluster_bias_mf", "itemcf", "ncf")
 CLUSTER_MODELS = ("global_mf", "cluster_aware_mf", "cluster_bias_mf", "most_popular", "cluster_popularity", "baseline")
 CLUSTER_COMPARISONS = (
     ("H1", "cluster_aware_mf", "global_mf"),
@@ -43,6 +43,7 @@ CLUSTER_COMPARISONS = (
 )
 ACTIVITY_COMPARISONS = (
     ("TV4", "itemcf", "global_mf"),
+    ("TV4", "ncf", "global_mf"),
     ("-", "global_mf", "most_popular"),
     ("H3", "cluster_popularity", "most_popular"),
 )
@@ -243,7 +244,11 @@ def main() -> None:
     by_activity = by_activity.sort_values("activity", kind="mergesort")
     by_activity = ranges.reset_index(names="activity").merge(by_activity, on="activity")
     by_activity.to_csv(args.out / "by_activity.csv", index=False)
-    by_activity_diff = group_diff_table(per_user, activity, ACTIVITY_COMPARISONS, "activity")
+    available = set(per_user["model"].unique())
+    active_comparisons = [
+        cmp for cmp in ACTIVITY_COMPARISONS if cmp[1] in available and cmp[2] in available
+    ]
+    by_activity_diff = group_diff_table(per_user, activity, active_comparisons, "activity")
     by_activity_diff.to_csv(args.out / "by_activity_diff.csv", index=False)
 
     print(f"wrote {', '.join(f'{n}.csv' for n in ('by_cluster', 'by_cluster_diff', 'by_activity', 'by_activity_diff'))} to {args.out}")
