@@ -1,0 +1,1114 @@
+{
+  "meta": {
+    "split_seed": 42,
+    "model_seeds": [
+      0,
+      1,
+      2
+    ],
+    "k": 10,
+    "n_eval_users": 6017,
+    "config_source": "models/artifacts/tuning.json",
+    "global_mf_params": {
+      "n_factors": 16,
+      "n_epochs": 14,
+      "lr": 0.01,
+      "reg": 0.005
+    },
+    "cluster_mf_params": {
+      "n_factors": 32,
+      "lr": 0.005,
+      "reg": 0.005,
+      "n_epochs": 60
+    },
+    "cluster_mf_params_from": "cluster_aware_mf.final",
+    "cluster_early_stopping": {
+      "on": "val (per cluster)",
+      "max_epochs": 60,
+      "patience": 3
+    },
+    "b2_w": 1.0,
+    "most_popular_impl": "MostPopModel",
+    "latent_k": 5,
+    "latent_algorithm": "kmeans",
+    "note": "Per seed: one global MF; genre clusters = K-means on genre profile; latent clusters = kmeans on p_u of that MF; all MF variants share the global MF fallback. most_popular is deterministic (same result for every seed)."
+  },
+  "models": {
+    "most_popular": {
+      "RMSE": {
+        "mean": 0.9770790900192582,
+        "std": 0.0
+      },
+      "MAE": {
+        "mean": 0.7801511300977201,
+        "std": 0.0
+      },
+      "P@10": {
+        "mean": 0.15290011633704503,
+        "std": 0.0
+      },
+      "R@10": {
+        "mean": 0.09206491602256538,
+        "std": 0.0
+      },
+      "NDCG@10": {
+        "mean": 0.17841682840350848,
+        "std": 0.0
+      },
+      "coverage": {
+        "mean": 0.017269293038316244,
+        "std": 0.0
+      },
+      "diversity": {
+        "mean": 0.7823025150081823,
+        "std": 0.0
+      },
+      "novelty": {
+        "mean": 1.7605851418194427,
+        "std": 0.0
+      }
+    },
+    "global_mf": {
+      "RMSE": {
+        "mean": 0.8808845630568064,
+        "std": 0.001162186626380489
+      },
+      "MAE": {
+        "mean": 0.6874676138570971,
+        "std": 0.0010035127596315088
+      },
+      "P@10": {
+        "mean": 0.0833416431222647,
+        "std": 0.003313275863738557
+      },
+      "R@10": {
+        "mean": 0.045180532350913925,
+        "std": 0.0027848975775374343
+      },
+      "NDCG@10": {
+        "mean": 0.09709444734773436,
+        "std": 0.004953201682251944
+      },
+      "coverage": {
+        "mean": 0.19122144270552258,
+        "std": 0.004183132201559085
+      },
+      "diversity": {
+        "mean": 0.8113301676017498,
+        "std": 0.005576640889134645
+      },
+      "novelty": {
+        "mean": 3.711584259687958,
+        "std": 0.08995695785471215
+      }
+    },
+    "cluster_aware_mf_genre": {
+      "RMSE": {
+        "mean": 0.9044099810823788,
+        "std": 0.0008087693356846247
+      },
+      "MAE": {
+        "mean": 0.7114573610100186,
+        "std": 0.0007887873240606575
+      },
+      "P@10": {
+        "mean": 0.07655531549498643,
+        "std": 0.001087450530812915
+      },
+      "R@10": {
+        "mean": 0.04214602644653267,
+        "std": 0.00028443408371751276
+      },
+      "NDCG@10": {
+        "mean": 0.08851539703292714,
+        "std": 0.002028501095931469
+      },
+      "coverage": {
+        "mean": 0.13869400971397733,
+        "std": 0.006075731381110462
+      },
+      "diversity": {
+        "mean": 0.8301589226370863,
+        "std": 0.0024071917620793705
+      },
+      "novelty": {
+        "mean": 3.3319245728597338,
+        "std": 0.023577297201348095
+      }
+    },
+    "cluster_aware_mf_latent": {
+      "RMSE": {
+        "mean": 0.8978334121454289,
+        "std": 0.0004010014730291606
+      },
+      "MAE": {
+        "mean": 0.7073067856789833,
+        "std": 0.00048801104189968424
+      },
+      "P@10": {
+        "mean": 0.08252174394770374,
+        "std": 0.0012754195110817933
+      },
+      "R@10": {
+        "mean": 0.046222693784615874,
+        "std": 0.0006241641528859529
+      },
+      "NDCG@10": {
+        "mean": 0.09510443225283476,
+        "std": 0.000376681846863401
+      },
+      "coverage": {
+        "mean": 0.09201295196977873,
+        "std": 0.0043425463948815685
+      },
+      "diversity": {
+        "mean": 0.7944974380349152,
+        "std": 0.013973451801118095
+      },
+      "novelty": {
+        "mean": 3.002091192533691,
+        "std": 0.02715612232073981
+      }
+    },
+    "cluster_popularity_genre": {
+      "RMSE": {
+        "mean": 0.9770790900192582,
+        "std": 0.0
+      },
+      "MAE": {
+        "mean": 0.7801511300977201,
+        "std": 0.0
+      },
+      "P@10": {
+        "mean": 0.17765774749321372,
+        "std": 6.292070628551346e-05
+      },
+      "R@10": {
+        "mean": 0.11261343206459566,
+        "std": 9.81316062047633e-05
+      },
+      "NDCG@10": {
+        "mean": 0.21608027695881904,
+        "std": 6.797694589231608e-05
+      },
+      "coverage": {
+        "mean": 0.04524194999100558,
+        "std": 0.00015578798413103985
+      },
+      "diversity": {
+        "mean": 0.7112805721824613,
+        "std": 0.0007544531492963989
+      },
+      "novelty": {
+        "mean": 1.9521600099113654,
+        "std": 0.0006294329665729422
+      }
+    },
+    "cluster_popularity_latent": {
+      "RMSE": {
+        "mean": 0.9770790900192582,
+        "std": 0.0
+      },
+      "MAE": {
+        "mean": 0.7801511300977201,
+        "std": 0.0
+      },
+      "P@10": {
+        "mean": 0.1612486842834192,
+        "std": 0.0009918050170089118
+      },
+      "R@10": {
+        "mean": 0.09586573356565968,
+        "std": 0.0006421734513999271
+      },
+      "NDCG@10": {
+        "mean": 0.18894052730929226,
+        "std": 0.0016534177865418322
+      },
+      "coverage": {
+        "mean": 0.030940816693649936,
+        "std": 0.0012751796077314099
+      },
+      "diversity": {
+        "mean": 0.7843178176237288,
+        "std": 0.0012168645870785577
+      },
+      "novelty": {
+        "mean": 1.833142147481664,
+        "std": 0.006619400889339826
+      }
+    }
+  },
+  "latent_clusters": [
+    {
+      "seed": 0,
+      "silhouette_latent": 0.034417182207107544,
+      "ari_latent_vs_genre": 0.011677608994154137,
+      "latent_cluster_sizes": {
+        "0": 1057,
+        "1": 1223,
+        "2": 981,
+        "3": 1058,
+        "4": 1721
+      },
+      "genre_cluster_sizes": {
+        "0": 1371,
+        "1": 104,
+        "2": 2487,
+        "3": 729,
+        "4": 1349
+      },
+      "seconds": 129.3801841999998
+    },
+    {
+      "seed": 1,
+      "silhouette_latent": 0.0314168743789196,
+      "ari_latent_vs_genre": 0.012706321789954164,
+      "latent_cluster_sizes": {
+        "0": 1525,
+        "1": 1343,
+        "2": 1072,
+        "3": 959,
+        "4": 1141
+      },
+      "genre_cluster_sizes": {
+        "0": 1344,
+        "1": 1371,
+        "2": 2487,
+        "3": 104,
+        "4": 734
+      },
+      "seconds": 119.43999059999987
+    },
+    {
+      "seed": 2,
+      "silhouette_latent": 0.04017388075590134,
+      "ari_latent_vs_genre": 0.014865569423353708,
+      "latent_cluster_sizes": {
+        "0": 1193,
+        "1": 988,
+        "2": 1619,
+        "3": 1046,
+        "4": 1194
+      },
+      "genre_cluster_sizes": {
+        "0": 2484,
+        "1": 1366,
+        "2": 744,
+        "3": 1342,
+        "4": 104
+      },
+      "seconds": 110.8970819000001
+    }
+  ],
+  "significance": {
+    "meta": {
+      "implementation": "src.significance (TV1)",
+      "metrics": [
+        "P@10",
+        "R@10",
+        "NDCG@10"
+      ],
+      "per_user": "metric averaged over seeds per (model, user); users with a liked test item",
+      "test": "Wilcoxon signed-rank, zero_method='pratt', two-sided; Holm within each group",
+      "bootstrap": {
+        "n": 1000,
+        "seed": 42
+      }
+    },
+    "comparisons": [
+      {
+        "group": "vs most_popular",
+        "model": "global_mf",
+        "reference": "most_popular",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.08334164312226469,
+        "reference_mean": 0.15290011633704503,
+        "mean_diff": -0.06955847321478036,
+        "median_diff": -0.03333333333333334,
+        "ci95_mean_diff": [
+          -0.07274500027699297,
+          -0.0662788765165365
+        ],
+        "frac_better": 0.21273059664284527,
+        "frac_worse": 0.5268406182482965,
+        "frac_tied": 0.26042878510885825,
+        "rank_biserial": -0.6929837254095154,
+        "wilcoxon_statistic": 3526024.0,
+        "p_value": 2.7372579115339474e-296,
+        "p_value_holm": 3.010983702687342e-295
+      },
+      {
+        "group": "vs most_popular",
+        "model": "global_mf",
+        "reference": "most_popular",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.04518053235091392,
+        "reference_mean": 0.09206491602256538,
+        "mean_diff": -0.04688438367165146,
+        "median_diff": -0.013333333333333332,
+        "ci95_mean_diff": [
+          -0.0496946409160481,
+          -0.044158531918674526
+        ],
+        "frac_better": 0.18497590161209906,
+        "frac_worse": 0.5246800731261426,
+        "frac_tied": 0.29034402526175834,
+        "rank_biserial": -0.61305805670507,
+        "wilcoxon_statistic": 3708592.5,
+        "p_value": 1.412267607700821e-259,
+        "p_value_holm": 1.1298140861606567e-258
+      },
+      {
+        "group": "vs most_popular",
+        "model": "global_mf",
+        "reference": "most_popular",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.09709444734773438,
+        "reference_mean": 0.17841682840350848,
+        "mean_diff": -0.08132238105577412,
+        "median_diff": -0.01963156677753229,
+        "ci95_mean_diff": [
+          -0.08548279561099659,
+          -0.07749357086039654
+        ],
+        "frac_better": 0.21937842778793418,
+        "frac_worse": 0.5231843111184976,
+        "frac_tied": 0.25743726109356824,
+        "rank_biserial": -0.620845221823552,
+        "wilcoxon_statistic": 3937372.5,
+        "p_value": 2.2862365667891024e-250,
+        "p_value_holm": 1.6003655967523718e-249
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_aware_mf_genre",
+        "reference": "most_popular",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.07655531549498643,
+        "reference_mean": 0.15290011633704503,
+        "mean_diff": -0.07634480084205861,
+        "median_diff": -0.03333333333333334,
+        "ci95_mean_diff": [
+          -0.07962453603678467,
+          -0.07325328236662788
+        ],
+        "frac_better": 0.1801562240319096,
+        "frac_worse": 0.5457869370117999,
+        "frac_tied": 0.2740568389562905,
+        "rank_biserial": -0.7415132170797083,
+        "wilcoxon_statistic": 3020743.0,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_aware_mf_genre",
+        "reference": "most_popular",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.04214602644653267,
+        "reference_mean": 0.09206491602256538,
+        "mean_diff": -0.049918889576032716,
+        "median_diff": -0.0196078431372549,
+        "ci95_mean_diff": [
+          -0.052515927528082894,
+          -0.047254488590820806
+        ],
+        "frac_better": 0.1533987036729267,
+        "frac_worse": 0.546617915904936,
+        "frac_tied": 0.2999833804221373,
+        "rank_biserial": -0.6665405477415921,
+        "wilcoxon_statistic": 3145337.5,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_aware_mf_genre",
+        "reference": "most_popular",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.08851539703292716,
+        "reference_mean": 0.17841682840350848,
+        "mean_diff": -0.08990143137058133,
+        "median_diff": -0.03555514902809677,
+        "ci95_mean_diff": [
+          -0.09389743222002926,
+          -0.086231408053794
+        ],
+        "frac_better": 0.18547448894798071,
+        "frac_worse": 0.5416320425461193,
+        "frac_tied": 0.27289346850589996,
+        "rank_biserial": -0.6875024288325934,
+        "wilcoxon_statistic": 3328163.5,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_aware_mf_latent",
+        "reference": "most_popular",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.08252174394770373,
+        "reference_mean": 0.15290011633704503,
+        "mean_diff": -0.07037837238934132,
+        "median_diff": -0.03333333333333334,
+        "ci95_mean_diff": [
+          -0.07355825162040884,
+          -0.06731455321034845
+        ],
+        "frac_better": 0.1947814525511052,
+        "frac_worse": 0.5233505068971248,
+        "frac_tied": 0.28186804055177,
+        "rank_biserial": -0.7149672386537942,
+        "wilcoxon_statistic": 3318484.5,
+        "p_value": 3.8873950908592e-310,
+        "p_value_holm": 4.664874109031043e-309
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_aware_mf_latent",
+        "reference": "most_popular",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.046222693784615874,
+        "reference_mean": 0.09206491602256538,
+        "mean_diff": -0.04584222223794951,
+        "median_diff": -0.011363636363636367,
+        "ci95_mean_diff": [
+          -0.04842816550641944,
+          -0.043350386996479556
+        ],
+        "frac_better": 0.16220707994016953,
+        "frac_worse": 0.5215223533322254,
+        "frac_tied": 0.3162705667276051,
+        "rank_biserial": -0.639350444293882,
+        "wilcoxon_statistic": 3383697.0,
+        "p_value": 1.478329127330843e-282,
+        "p_value_holm": 1.4783291273308432e-281
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_aware_mf_latent",
+        "reference": "most_popular",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.09510443225283477,
+        "reference_mean": 0.17841682840350848,
+        "mean_diff": -0.08331239615067369,
+        "median_diff": -0.016141115566988773,
+        "ci95_mean_diff": [
+          -0.08738095719992434,
+          -0.07946341016894888
+        ],
+        "frac_better": 0.20292504570383912,
+        "frac_worse": 0.5195280039886987,
+        "frac_tied": 0.2775469503074622,
+        "rank_biserial": -0.6420001401002161,
+        "wilcoxon_statistic": 3730687.0,
+        "p_value": 1.1170495381415959e-263,
+        "p_value_holm": 1.0053445843274363e-262
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_popularity_genre",
+        "reference": "most_popular",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.17765774749321367,
+        "reference_mean": 0.15290011633704503,
+        "mean_diff": 0.024757631156168646,
+        "median_diff": 1.3877787807814457e-17,
+        "ci95_mean_diff": [
+          0.02224793640241539,
+          0.027311783280704674
+        ],
+        "frac_better": 0.5246800731261426,
+        "frac_worse": 0.1425959780621572,
+        "frac_tied": 0.3327239488117002,
+        "rank_biserial": 0.5009323850302402,
+        "wilcoxon_statistic": 3729487.5,
+        "p_value": 2.3378824624156712e-234,
+        "p_value_holm": 1.4027294774494028e-233
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_popularity_genre",
+        "reference": "most_popular",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.11261343206459566,
+        "reference_mean": 0.09206491602256538,
+        "mean_diff": 0.02054851604203028,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.01794081318662493,
+          0.023402091936284123
+        ],
+        "frac_better": 0.3189296991856407,
+        "frac_worse": 0.16852251952800398,
+        "frac_tied": 0.5125477812863554,
+        "rank_biserial": 0.3906146613146921,
+        "wilcoxon_statistic": 4438180.5,
+        "p_value": 3.633626305567567e-71,
+        "p_value_holm": 1.4534505222270268e-70
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_popularity_genre",
+        "reference": "most_popular",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.21608027695881904,
+        "reference_mean": 0.17841682840350848,
+        "mean_diff": 0.03766344855531057,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.03477341590858212,
+          0.04070386086014776
+        ],
+        "frac_better": 0.4525511052019279,
+        "frac_worse": 0.2273558251620409,
+        "frac_tied": 0.32009306963603124,
+        "rank_biserial": 0.42425030937185865,
+        "wilcoxon_statistic": 5044334.0,
+        "p_value": 1.6222055395912465e-119,
+        "p_value_holm": 8.111027697956232e-119
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_popularity_latent",
+        "reference": "most_popular",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.1612486842834192,
+        "reference_mean": 0.15290011633704503,
+        "mean_diff": 0.008348567946374163,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.006514736025704948,
+          0.010298736912082433
+        ],
+        "frac_better": 0.4577031743393718,
+        "frac_worse": 0.22918397872694032,
+        "frac_tied": 0.3131128469336879,
+        "rank_biserial": 0.17767760895554222,
+        "wilcoxon_statistic": 6110549.5,
+        "p_value": 4.146528925046535e-54,
+        "p_value_holm": 1.2439586775139606e-53
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_popularity_latent",
+        "reference": "most_popular",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.09586573356565968,
+        "reference_mean": 0.09206491602256538,
+        "mean_diff": 0.0038008175430942967,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.002112628215224412,
+          0.005474286487649712
+        ],
+        "frac_better": 0.31194947648329735,
+        "frac_worse": 0.24297822835299984,
+        "frac_tied": 0.44507229516370284,
+        "rank_biserial": 0.13692076762916217,
+        "wilcoxon_statistic": 6321557.0,
+        "p_value": 3.2066971277110357e-13,
+        "p_value_holm": 3.2066971277110357e-13
+      },
+      {
+        "group": "vs most_popular",
+        "model": "cluster_popularity_latent",
+        "reference": "most_popular",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.18894052730929228,
+        "reference_mean": 0.17841682840350848,
+        "mean_diff": 0.010523698905783817,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.008380860227038468,
+          0.012869383922137597
+        ],
+        "frac_better": 0.39554595313279045,
+        "frac_worse": 0.31211567226192455,
+        "frac_tied": 0.292338374605285,
+        "rank_biserial": 0.15282179224036496,
+        "wilcoxon_statistic": 7144258.5,
+        "p_value": 1.523008140193837e-17,
+        "p_value_holm": 3.046016280387674e-17
+      },
+      {
+        "group": "vs global_mf",
+        "model": "most_popular",
+        "reference": "global_mf",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.15290011633704503,
+        "reference_mean": 0.08334164312226469,
+        "mean_diff": 0.06955847321478036,
+        "median_diff": 0.03333333333333334,
+        "ci95_mean_diff": [
+          0.0662788765165365,
+          0.07274500027699297
+        ],
+        "frac_better": 0.5268406182482965,
+        "frac_worse": 0.21273059664284527,
+        "frac_tied": 0.26042878510885825,
+        "rank_biserial": 0.6929837254095154,
+        "wilcoxon_statistic": 3526024.0,
+        "p_value": 2.7372579115339474e-296,
+        "p_value_holm": 2.463532120380553e-295
+      },
+      {
+        "group": "vs global_mf",
+        "model": "most_popular",
+        "reference": "global_mf",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.09206491602256538,
+        "reference_mean": 0.04518053235091392,
+        "mean_diff": 0.04688438367165146,
+        "median_diff": 0.013333333333333332,
+        "ci95_mean_diff": [
+          0.044158531918674526,
+          0.0496946409160481
+        ],
+        "frac_better": 0.5246800731261426,
+        "frac_worse": 0.18497590161209906,
+        "frac_tied": 0.29034402526175834,
+        "rank_biserial": 0.61305805670507,
+        "wilcoxon_statistic": 3708592.5,
+        "p_value": 1.412267607700821e-259,
+        "p_value_holm": 1.1298140861606567e-258
+      },
+      {
+        "group": "vs global_mf",
+        "model": "most_popular",
+        "reference": "global_mf",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.17841682840350848,
+        "reference_mean": 0.09709444734773438,
+        "mean_diff": 0.08132238105577412,
+        "median_diff": 0.01963156677753229,
+        "ci95_mean_diff": [
+          0.07749357086039654,
+          0.08548279561099659
+        ],
+        "frac_better": 0.5231843111184976,
+        "frac_worse": 0.21937842778793418,
+        "frac_tied": 0.25743726109356824,
+        "rank_biserial": 0.620845221823552,
+        "wilcoxon_statistic": 3937372.5,
+        "p_value": 2.2862365667891024e-250,
+        "p_value_holm": 1.6003655967523718e-249
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_aware_mf_genre",
+        "reference": "global_mf",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.07655531549498643,
+        "reference_mean": 0.08334164312226469,
+        "mean_diff": -0.006786327627278267,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.008487341421527893,
+          -0.005129909700293612
+        ],
+        "frac_better": 0.2765497756356989,
+        "frac_worse": 0.33687884327738077,
+        "frac_tied": 0.3865713810869204,
+        "rank_biserial": -0.12265626352995325,
+        "wilcoxon_statistic": 6859392.5,
+        "p_value": 1.2955653246230804e-10,
+        "p_value_holm": 6.477826623115402e-10
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_aware_mf_genre",
+        "reference": "global_mf",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.04214602644653267,
+        "reference_mean": 0.04518053235091392,
+        "mean_diff": -0.003034505904381254,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.0045892253692301,
+          -0.0014711508498130572
+        ],
+        "frac_better": 0.27621738407844443,
+        "frac_worse": 0.3357154728269902,
+        "frac_tied": 0.3880671430945654,
+        "rank_biserial": -0.1085329293848758,
+        "wilcoxon_statistic": 6903023.0,
+        "p_value": 1.846937430532629e-09,
+        "p_value_holm": 7.387749722130516e-09
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_aware_mf_genre",
+        "reference": "global_mf",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.08851539703292716,
+        "reference_mean": 0.09709444734773438,
+        "mean_diff": -0.008579050314807215,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.010942657563010426,
+          -0.006298948621549446
+        ],
+        "frac_better": 0.3264085092238657,
+        "frac_worse": 0.38640518530829315,
+        "frac_tied": 0.28718630546784113,
+        "rank_biserial": -0.12220908802862639,
+        "wilcoxon_statistic": 7431588.5,
+        "p_value": 5.213015858729503e-11,
+        "p_value_holm": 3.1278095152377016e-10
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_aware_mf_latent",
+        "reference": "global_mf",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.08252174394770373,
+        "reference_mean": 0.08334164312226469,
+        "mean_diff": -0.0008198991745609656,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.002714808043875686,
+          0.001014763725001385
+        ],
+        "frac_better": 0.30280870865880005,
+        "frac_worse": 0.3023101213229184,
+        "frac_tied": 0.39488117001828155,
+        "rank_biserial": -0.002638508499137515,
+        "wilcoxon_statistic": 7635455.5,
+        "p_value": 0.9683041623844122,
+        "p_value_holm": 1.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_aware_mf_latent",
+        "reference": "global_mf",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.046222693784615874,
+        "reference_mean": 0.04518053235091392,
+        "mean_diff": 0.0010421614337019559,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.00043216947558627527,
+          0.0025275311011066933
+        ],
+        "frac_better": 0.30181153398703675,
+        "frac_worse": 0.3014791424297823,
+        "frac_tied": 0.396709323583181,
+        "rank_biserial": 0.013796106833336748,
+        "wilcoxon_statistic": 7579690.5,
+        "p_value": 0.7138314208065313,
+        "p_value_holm": 1.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_aware_mf_latent",
+        "reference": "global_mf",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.09510443225283477,
+        "reference_mean": 0.09709444734773438,
+        "mean_diff": -0.0019900150948995825,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.0045029714849510565,
+          0.0003490493772186829
+        ],
+        "frac_better": 0.34485624065148746,
+        "frac_worse": 0.3593152733920558,
+        "frac_tied": 0.2958284859564567,
+        "rank_biserial": -0.025251489635509466,
+        "wilcoxon_statistic": 8069245.0,
+        "p_value": 0.15141742502275418,
+        "p_value_holm": 0.45425227506826255
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_popularity_genre",
+        "reference": "global_mf",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.17765774749321367,
+        "reference_mean": 0.08334164312226469,
+        "mean_diff": 0.09431610437094898,
+        "median_diff": 0.06666666666666668,
+        "ci95_mean_diff": [
+          0.09084579801673039,
+          0.09786258379037173
+        ],
+        "frac_better": 0.606282200432109,
+        "frac_worse": 0.15107196277214557,
+        "frac_tied": 0.2426458367957454,
+        "rank_biserial": 0.8141043732246115,
+        "wilcoxon_statistic": 2292440.5,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_popularity_genre",
+        "reference": "global_mf",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.11261343206459566,
+        "reference_mean": 0.04518053235091392,
+        "mean_diff": 0.06743289971368174,
+        "median_diff": 0.03508771929824561,
+        "ci95_mean_diff": [
+          0.06451429959357835,
+          0.07084617991886005
+        ],
+        "frac_better": 0.6016287186305468,
+        "frac_worse": 0.1512381585507728,
+        "frac_tied": 0.2471331228186804,
+        "rank_biserial": 0.7258295684913787,
+        "wilcoxon_statistic": 2760036.5,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_popularity_genre",
+        "reference": "global_mf",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.21608027695881904,
+        "reference_mean": 0.09709444734773438,
+        "mean_diff": 0.11898582961108467,
+        "median_diff": 0.07451137449659645,
+        "ci95_mean_diff": [
+          0.1143817265191671,
+          0.12361298003256457
+        ],
+        "frac_better": 0.6097723117832807,
+        "frac_worse": 0.1758351337876018,
+        "frac_tied": 0.2143925544291175,
+        "rank_biserial": 0.7541160206854313,
+        "wilcoxon_statistic": 2738651.0,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_popularity_latent",
+        "reference": "global_mf",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.1612486842834192,
+        "reference_mean": 0.08334164312226469,
+        "mean_diff": 0.0779070411611545,
+        "median_diff": 0.033333333333333354,
+        "ci95_mean_diff": [
+          0.07484349897512604,
+          0.08090410503573209
+        ],
+        "frac_better": 0.5835133787601795,
+        "frac_worse": 0.13943825826824,
+        "frac_tied": 0.27704836297158053,
+        "rank_biserial": 0.7894468440337404,
+        "wilcoxon_statistic": 2394890.0,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_popularity_latent",
+        "reference": "global_mf",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.09586573356565968,
+        "reference_mean": 0.04518053235091392,
+        "mean_diff": 0.050685201214745755,
+        "median_diff": 0.02702702702702703,
+        "ci95_mean_diff": [
+          0.04813816363958048,
+          0.053328886716036125
+        ],
+        "frac_better": 0.5811866378593984,
+        "frac_worse": 0.13893967093235832,
+        "frac_tied": 0.2798736912082433,
+        "rank_biserial": 0.7122765788699873,
+        "wilcoxon_statistic": 2758629.5,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "vs global_mf",
+        "model": "cluster_popularity_latent",
+        "reference": "global_mf",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.18894052730929228,
+        "reference_mean": 0.09709444734773438,
+        "mean_diff": 0.09184607996155791,
+        "median_diff": 0.0465330802027539,
+        "ci95_mean_diff": [
+          0.08830661281984802,
+          0.09544575355937177
+        ],
+        "frac_better": 0.5863387069968423,
+        "frac_worse": 0.18697025095562572,
+        "frac_tied": 0.226691042047532,
+        "rank_biserial": 0.7136261258453105,
+        "wilcoxon_statistic": 3084861.0,
+        "p_value": 0.0,
+        "p_value_holm": 0.0
+      },
+      {
+        "group": "latent vs genre",
+        "model": "cluster_aware_mf_latent",
+        "reference": "cluster_aware_mf_genre",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.08252174394770373,
+        "reference_mean": 0.07655531549498643,
+        "mean_diff": 0.0059664284527173,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.004143676250623234,
+          0.007855658966262256
+        ],
+        "frac_better": 0.3290676416819013,
+        "frac_worse": 0.27239488117001825,
+        "frac_tied": 0.39853747714808047,
+        "rank_biserial": 0.11596485094780616,
+        "wilcoxon_statistic": 6825709.5,
+        "p_value": 1.4389640920898112e-09,
+        "p_value_holm": 4.3168922762694334e-09
+      },
+      {
+        "group": "latent vs genre",
+        "model": "cluster_aware_mf_latent",
+        "reference": "cluster_aware_mf_genre",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.046222693784615874,
+        "reference_mean": 0.04214602644653267,
+        "mean_diff": 0.00407666733808321,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.0024428750401157425,
+          0.005738760616224026
+        ],
+        "frac_better": 0.3270732923383746,
+        "frac_worse": 0.2718962938341366,
+        "frac_tied": 0.4010304138274888,
+        "rank_biserial": 0.11047041274835635,
+        "wilcoxon_statistic": 6836953.5,
+        "p_value": 5.659168785672384e-09,
+        "p_value_holm": 1.1318337571344769e-08
+      },
+      {
+        "group": "latent vs genre",
+        "model": "cluster_aware_mf_latent",
+        "reference": "cluster_aware_mf_genre",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.09510443225283477,
+        "reference_mean": 0.08851539703292716,
+        "mean_diff": 0.006589035219907634,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          0.004263347198060394,
+          0.009044828871831329
+        ],
+        "frac_better": 0.37161376101047033,
+        "frac_worse": 0.3298986205750374,
+        "frac_tied": 0.2984876184144923,
+        "rank_biserial": 0.0879063211833279,
+        "wilcoxon_statistic": 7628679.5,
+        "p_value": 3.462334761155692e-06,
+        "p_value_holm": 3.462334761155692e-06
+      },
+      {
+        "group": "latent vs genre",
+        "model": "cluster_popularity_latent",
+        "reference": "cluster_popularity_genre",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.1612486842834192,
+        "reference_mean": 0.17765774749321367,
+        "mean_diff": -0.016409063209794482,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.018931084150462588,
+          -0.013787878787878799
+        ],
+        "frac_better": 0.24912747216220707,
+        "frac_worse": 0.35748711982715636,
+        "frac_tied": 0.39338540801063654,
+        "rank_biserial": -0.26830419888715046,
+        "wilcoxon_statistic": 5985805.0,
+        "p_value": 2.834565139809206e-37,
+        "p_value_holm": 1.4172825699046029e-36
+      },
+      {
+        "group": "latent vs genre",
+        "model": "cluster_popularity_latent",
+        "reference": "cluster_popularity_genre",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.09586573356565968,
+        "reference_mean": 0.11261343206459566,
+        "mean_diff": -0.016747698498935985,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.01952831806225086,
+          -0.014075491184145078
+        ],
+        "frac_better": 0.2492936679408343,
+        "frac_worse": 0.3533322253614758,
+        "frac_tied": 0.39737410669768986,
+        "rank_biserial": -0.25255290232248756,
+        "wilcoxon_statistic": 6044013.0,
+        "p_value": 1.0305498102115322e-33,
+        "p_value_holm": 4.1221992408461286e-33
+      },
+      {
+        "group": "latent vs genre",
+        "model": "cluster_popularity_latent",
+        "reference": "cluster_popularity_genre",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.18894052730929228,
+        "reference_mean": 0.21608027695881904,
+        "mean_diff": -0.02713974964952675,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.03040625262884034,
+          -0.02384218300130551
+        ],
+        "frac_better": 0.3131128469336879,
+        "frac_worse": 0.44507229516370284,
+        "frac_tied": 0.2418148579026093,
+        "rank_biserial": -0.2591577047449978,
+        "wilcoxon_statistic": 6596638.5,
+        "p_value": 5.359301550144549e-47,
+        "p_value_holm": 3.2155809300867293e-46
+      }
+    ]
+  }
+}

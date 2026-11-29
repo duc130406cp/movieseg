@@ -13,7 +13,7 @@ directly once it is on main): per-user P@10 / R@10 / NDCG@10 averaged over seeds
 Wilcoxon signed-rank test (zero_method="pratt"), mean difference with 95% bootstrap CI, share of users
 better / worse / tied, rank-biserial correlation, Holm-adjusted p-values per comparison group.
 
-Hyper-parameters come from TV1's tuning.json (--mf-config, default models/v2/tuning.json, written by
+Hyper-parameters come from TV1's tuning.json (--mf-config, default models/artifacts/tuning.json, written by
 ``python -m src.tune_mf``): global MF = global_mf.final trained for a fixed epochs_used; cluster models
 = cluster_aware_mf.final when present (else the global n_factors/lr/reg) with per-cluster early stopping
 on VAL. Without tuning.json the old fixed defaults of src/train.py are used. The held-out test split is
@@ -399,8 +399,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--model-dir", type=Path, default=Path("models/v1"))
-    parser.add_argument("--mf-config", type=Path, default=Path("models/v2/tuning.json"),
+    parser.add_argument("--model-dir", type=Path, default=Path("models/artifacts"))
+    parser.add_argument("--mf-config", type=Path, default=Path("models/artifacts/tuning.json"),
                         help="TV1's tuning.json; falls back to src/train.py defaults if the file is missing.")
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--algorithm", choices=["kmeans", "gmm"], default="kmeans")

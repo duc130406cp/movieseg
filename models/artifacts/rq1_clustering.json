@@ -1,0 +1,746 @@
+{
+  "meta": {
+    "source": "notebooks/02_clustering.ipynb",
+    "features": "user genre profile, train only, rating >= 3, L1-normalised",
+    "k_used_in_pipeline": 5,
+    "seed": 0,
+    "n_permutations": 2000
+  },
+  "hopkins": [
+    {
+      "data": "real",
+      "sample_space": "box",
+      "mean": 0.9339529384,
+      "std": 0.0009034367
+    },
+    {
+      "data": "real",
+      "sample_space": "simplex",
+      "mean": 0.7499411306,
+      "std": 0.0042995893
+    },
+    {
+      "data": "shuffled_control",
+      "sample_space": "box",
+      "mean": 0.8884350569,
+      "std": 0.0035201095
+    },
+    {
+      "data": "shuffled_control",
+      "sample_space": "simplex",
+      "mean": 0.6879429377,
+      "std": 0.0041370166
+    }
+  ],
+  "k_selection_kmeans": [
+    {
+      "k": 2,
+      "silhouette": 0.2164301494,
+      "davies_bouldin": 1.6324884823,
+      "calinski_harabasz": 1839.6302619519,
+      "inertia": 210.2989827054,
+      "min_cluster_size": 2905,
+      "min_cluster_share": 0.4809602649,
+      "max_cluster_share": 0.5190397351,
+      "mean_ari_10_seeds": 0.9991614681,
+      "min_ari_10_seeds": 0.9966909292,
+      "mean_ari_subsample": 0.9773743293,
+      "min_ari_subsample": 0.9470022029
+    },
+    {
+      "k": 3,
+      "silhouette": 0.2152824666,
+      "davies_bouldin": 1.4384420498,
+      "calinski_harabasz": 1686.894381387,
+      "inertia": 176.008966165,
+      "min_cluster_size": 1405,
+      "min_cluster_share": 0.232615894,
+      "max_cluster_share": 0.4289735099,
+      "mean_ari_10_seeds": 0.9968117291,
+      "min_ari_10_seeds": 0.9926627371,
+      "mean_ari_subsample": 0.969946781,
+      "min_ari_subsample": 0.9183071547
+    },
+    {
+      "k": 4,
+      "silhouette": 0.1814901247,
+      "davies_bouldin": 1.6055567002,
+      "calinski_harabasz": 1473.3798197393,
+      "inertia": 158.3862169012,
+      "min_cluster_size": 749,
+      "min_cluster_share": 0.1240066225,
+      "max_cluster_share": 0.4157284768,
+      "mean_ari_10_seeds": 0.9949337552,
+      "min_ari_10_seeds": 0.9901117419,
+      "mean_ari_subsample": 0.9596521805,
+      "min_ari_subsample": 0.9209552455
+    },
+    {
+      "k": 5,
+      "silhouette": 0.190980611,
+      "davies_bouldin": 1.4204691131,
+      "calinski_harabasz": 1299.3746652347,
+      "inertia": 147.4146020339,
+      "min_cluster_size": 104,
+      "min_cluster_share": 0.017218543,
+      "max_cluster_share": 0.4117549669,
+      "mean_ari_10_seeds": 0.755052747,
+      "min_ari_10_seeds": 0.4860907005,
+      "mean_ari_subsample": 0.6985639119,
+      "min_ari_subsample": 0.474641334
+    },
+    {
+      "k": 6,
+      "silhouette": 0.1692840623,
+      "davies_bouldin": 1.5371026301,
+      "calinski_harabasz": 1209.7291971115,
+      "inertia": 137.0195780153,
+      "min_cluster_size": 103,
+      "min_cluster_share": 0.0170529801,
+      "max_cluster_share": 0.3165562914,
+      "mean_ari_10_seeds": 0.8120710058,
+      "min_ari_10_seeds": 0.5726185736,
+      "mean_ari_subsample": 0.6918819885,
+      "min_ari_subsample": 0.3967563212
+    },
+    {
+      "k": 7,
+      "silhouette": 0.1729835479,
+      "davies_bouldin": 1.4572490175,
+      "calinski_harabasz": 1160.7409033307,
+      "inertia": 127.3547329927,
+      "min_cluster_size": 102,
+      "min_cluster_share": 0.0168874172,
+      "max_cluster_share": 0.2258278146,
+      "mean_ari_10_seeds": 0.9907486108,
+      "min_ari_10_seeds": 0.9726691003,
+      "mean_ari_subsample": 0.9181306767,
+      "min_ari_subsample": 0.8166169154
+    },
+    {
+      "k": 8,
+      "silhouette": 0.1722934314,
+      "davies_bouldin": 1.4755518945,
+      "calinski_harabasz": 1096.1315336554,
+      "inertia": 120.7602979038,
+      "min_cluster_size": 96,
+      "min_cluster_share": 0.0158940397,
+      "max_cluster_share": 0.2233443709,
+      "mean_ari_10_seeds": 0.9821382278,
+      "min_ari_10_seeds": 0.9485959726,
+      "mean_ari_subsample": 0.7683083363,
+      "min_ari_subsample": 0.5435914867
+    }
+  ],
+  "kmeans_local_optima_at_k": [
+    {
+      "seed": 0,
+      "inertia": 147.4146020339,
+      "silhouette": 0.190980611,
+      "cluster_sizes": [
+        2487,
+        1371,
+        1349,
+        729,
+        104
+      ]
+    },
+    {
+      "seed": 1,
+      "inertia": 147.4145937636,
+      "silhouette": 0.1908918198,
+      "cluster_sizes": [
+        2487,
+        1371,
+        1344,
+        734,
+        104
+      ]
+    },
+    {
+      "seed": 2,
+      "inertia": 147.4124373223,
+      "silhouette": 0.1907323071,
+      "cluster_sizes": [
+        2484,
+        1366,
+        1342,
+        744,
+        104
+      ]
+    },
+    {
+      "seed": 3,
+      "inertia": 147.834062578,
+      "silhouette": 0.1656182936,
+      "cluster_sizes": [
+        1981,
+        1378,
+        1294,
+        725,
+        662
+      ]
+    },
+    {
+      "seed": 4,
+      "inertia": 147.4126098178,
+      "silhouette": 0.1906471427,
+      "cluster_sizes": [
+        2481,
+        1370,
+        1341,
+        744,
+        104
+      ]
+    },
+    {
+      "seed": 5,
+      "inertia": 147.4145509362,
+      "silhouette": 0.1910013512,
+      "cluster_sizes": [
+        2488,
+        1371,
+        1348,
+        729,
+        104
+      ]
+    },
+    {
+      "seed": 6,
+      "inertia": 147.8324105941,
+      "silhouette": 0.1661578957,
+      "cluster_sizes": [
+        1987,
+        1478,
+        1301,
+        686,
+        588
+      ]
+    },
+    {
+      "seed": 7,
+      "inertia": 147.825829047,
+      "silhouette": 0.1657619625,
+      "cluster_sizes": [
+        1977,
+        1458,
+        1294,
+        710,
+        601
+      ]
+    },
+    {
+      "seed": 8,
+      "inertia": 147.4126098178,
+      "silhouette": 0.1906471427,
+      "cluster_sizes": [
+        2481,
+        1370,
+        1341,
+        744,
+        104
+      ]
+    },
+    {
+      "seed": 9,
+      "inertia": 147.4122849296,
+      "silhouette": 0.1906092753,
+      "cluster_sizes": [
+        2479,
+        1370,
+        1343,
+        744,
+        104
+      ]
+    }
+  ],
+  "kmeans_n_init_stability_at_k": [
+    {
+      "n_init": 10,
+      "mean_ari": 0.755052747,
+      "std_ari": 0.2474614292,
+      "min_ari": 0.4860907005,
+      "max_ari": 1.0
+    },
+    {
+      "n_init": 50,
+      "mean_ari": 0.9975894127,
+      "std_ari": 0.0013196815,
+      "min_ari": 0.9949264013,
+      "max_ari": 1.0
+    }
+  ],
+  "horror_cluster_presence_n_init_50": {
+    "toàn bộ dữ liệu, 10 seed": 10,
+    "mẫu con 80%, 10 lần": 6
+  },
+  "algorithm_comparison": [
+    {
+      "k": 2,
+      "algorithm": "kmeans",
+      "silhouette": 0.2164301494,
+      "davies_bouldin": 1.6324884823,
+      "calinski_harabasz": 1839.6302619519,
+      "inertia": 210.2989827054
+    },
+    {
+      "k": 3,
+      "algorithm": "kmeans",
+      "silhouette": 0.2152824666,
+      "davies_bouldin": 1.4384420498,
+      "calinski_harabasz": 1686.894381387,
+      "inertia": 176.008966165
+    },
+    {
+      "k": 4,
+      "algorithm": "kmeans",
+      "silhouette": 0.1814901247,
+      "davies_bouldin": 1.6055567002,
+      "calinski_harabasz": 1473.3798197393,
+      "inertia": 158.3862169012
+    },
+    {
+      "k": 5,
+      "algorithm": "kmeans",
+      "silhouette": 0.190980611,
+      "davies_bouldin": 1.4204691131,
+      "calinski_harabasz": 1299.3746652347,
+      "inertia": 147.4146020339
+    },
+    {
+      "k": 6,
+      "algorithm": "kmeans",
+      "silhouette": 0.1692840623,
+      "davies_bouldin": 1.5371026301,
+      "calinski_harabasz": 1209.7291971115,
+      "inertia": 137.0195780153
+    },
+    {
+      "k": 7,
+      "algorithm": "kmeans",
+      "silhouette": 0.1729835479,
+      "davies_bouldin": 1.4572490175,
+      "calinski_harabasz": 1160.7409033307,
+      "inertia": 127.3547329927
+    },
+    {
+      "k": 8,
+      "algorithm": "kmeans",
+      "silhouette": 0.1722934314,
+      "davies_bouldin": 1.4755518945,
+      "calinski_harabasz": 1096.1315336554,
+      "inertia": 120.7602979038
+    },
+    {
+      "k": 2,
+      "algorithm": "gmm",
+      "silhouette": 0.1567814286,
+      "davies_bouldin": 3.0216041027,
+      "calinski_harabasz": 401.1274335831,
+      "inertia": null
+    },
+    {
+      "k": 3,
+      "algorithm": "gmm",
+      "silhouette": 0.0708226872,
+      "davies_bouldin": 2.6614668763,
+      "calinski_harabasz": 473.0699990683,
+      "inertia": null
+    },
+    {
+      "k": 4,
+      "algorithm": "gmm",
+      "silhouette": 0.0645068405,
+      "davies_bouldin": 2.9615515772,
+      "calinski_harabasz": 520.8132908437,
+      "inertia": null
+    },
+    {
+      "k": 5,
+      "algorithm": "gmm",
+      "silhouette": 0.0474072112,
+      "davies_bouldin": 3.1845653379,
+      "calinski_harabasz": 442.2063370924,
+      "inertia": null
+    },
+    {
+      "k": 6,
+      "algorithm": "gmm",
+      "silhouette": -0.0084520215,
+      "davies_bouldin": 3.1803928778,
+      "calinski_harabasz": 360.1793800496,
+      "inertia": null
+    },
+    {
+      "k": 7,
+      "algorithm": "gmm",
+      "silhouette": -0.0153797488,
+      "davies_bouldin": 3.0675235349,
+      "calinski_harabasz": 338.4674233681,
+      "inertia": null
+    },
+    {
+      "k": 8,
+      "algorithm": "gmm",
+      "silhouette": -0.0935490111,
+      "davies_bouldin": 3.9438236172,
+      "calinski_harabasz": 264.0579583338,
+      "inertia": null
+    },
+    {
+      "k": 2,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1790121513,
+      "davies_bouldin": 1.7278484683,
+      "calinski_harabasz": 1455.2529884556,
+      "inertia": null
+    },
+    {
+      "k": 3,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1715471132,
+      "davies_bouldin": 1.6837136877,
+      "calinski_harabasz": 1301.5408934532,
+      "inertia": null
+    },
+    {
+      "k": 4,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1544431415,
+      "davies_bouldin": 1.6695712584,
+      "calinski_harabasz": 1149.7675193715,
+      "inertia": null
+    },
+    {
+      "k": 5,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1460789735,
+      "davies_bouldin": 1.6686460612,
+      "calinski_harabasz": 1022.731732218,
+      "inertia": null
+    },
+    {
+      "k": 6,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1209984105,
+      "davies_bouldin": 1.6587294707,
+      "calinski_harabasz": 948.1533455002,
+      "inertia": null
+    },
+    {
+      "k": 7,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1298780507,
+      "davies_bouldin": 1.511343495,
+      "calinski_harabasz": 903.7473068868,
+      "inertia": null
+    },
+    {
+      "k": 8,
+      "algorithm": "agglomerative",
+      "silhouette": 0.1076257246,
+      "davies_bouldin": 1.6520547284,
+      "calinski_harabasz": 878.6721625625,
+      "inertia": null
+    }
+  ],
+  "stability_at_k": [
+    {
+      "algorithm": "kmeans",
+      "min_cluster_size": 104,
+      "mean_ari_10_seeds": 0.755052747,
+      "min_ari_10_seeds": 0.4860907005,
+      "mean_ari_subsample": 0.6985639119,
+      "min_ari_subsample": 0.474641334
+    },
+    {
+      "algorithm": "gmm",
+      "min_cluster_size": 305,
+      "mean_ari_10_seeds": 0.4801918775,
+      "min_ari_10_seeds": 0.2545247221,
+      "mean_ari_subsample": 0.4340601489,
+      "min_ari_subsample": 0.1971020066
+    },
+    {
+      "algorithm": "agglomerative",
+      "min_cluster_size": 317,
+      "mean_ari_10_seeds": null,
+      "min_ari_10_seeds": null,
+      "mean_ari_subsample": 0.3212451671,
+      "min_ari_subsample": 0.1908693396
+    }
+  ],
+  "algorithm_agreement_ari": {
+    "kmeans": {
+      "kmeans": 1.0,
+      "gmm": 0.1589773048,
+      "agglomerative": 0.2619862063
+    },
+    "gmm": {
+      "kmeans": 0.1589773048,
+      "gmm": 1.0,
+      "agglomerative": 0.1424428911
+    },
+    "agglomerative": {
+      "kmeans": 0.2619862063,
+      "gmm": 0.1424428911,
+      "agglomerative": 1.0
+    }
+  },
+  "threshold_sensitivity": {
+    "min_rating_threshold": 4.0,
+    "ari_vs_pipeline_clusters": 0.40230109078479287
+  },
+  "normalization_comparison": [
+    {
+      "biểu diễn": "L1 (simplex – pipeline)",
+      "silhouette": 0.1906768101,
+      "davies_bouldin": 1.4223102673,
+      "min_cluster_size": 104,
+      "max_cluster_share": 0.4109271523,
+      "tỷ lệ mức hoạt động (max/min)": 2.0745253929,
+      "mean_ari_10_seeds_n50": 0.9975894127,
+      "ari_vs_l1": 1.0
+    },
+    {
+      "biểu diễn": "Z-score (trên tỷ lệ L1)",
+      "silhouette": 0.1175369259,
+      "davies_bouldin": 1.9614021508,
+      "min_cluster_size": 276,
+      "max_cluster_share": 0.3324503311,
+      "tỷ lệ mức hoạt động (max/min)": 2.7087196056,
+      "mean_ari_10_seeds_n50": 0.9729348744,
+      "ari_vs_l1": 0.2510440426
+    },
+    {
+      "biểu diễn": "Z-score (trên số lượt thô)",
+      "silhouette": 0.3214449148,
+      "davies_bouldin": 1.6494884144,
+      "min_cluster_size": 194,
+      "max_cluster_share": 0.5720198675,
+      "tỷ lệ mức hoạt động (max/min)": 14.8409597136,
+      "mean_ari_10_seeds_n50": 0.9896112688,
+      "ari_vs_l1": -0.0265042039
+    }
+  ],
+  "dbscan_check": [
+    {
+      "min_samples": 10,
+      "kdist_pct": "P10",
+      "eps": 0.055336048,
+      "n_clusters": 4,
+      "tỷ lệ nhiễu (-1)": 0.7950331126,
+      "tỷ lệ cụm lớn nhất": 0.1882450331,
+      "tỷ lệ các cụm còn lại": 0.0167218543,
+      "silhouette (bỏ nhiễu)": 0.3766522033
+    },
+    {
+      "min_samples": 10,
+      "kdist_pct": "P25",
+      "eps": 0.0668291862,
+      "n_clusters": 5,
+      "tỷ lệ nhiễu (-1)": 0.5736754967,
+      "tỷ lệ cụm lớn nhất": 0.4104304636,
+      "tỷ lệ các cụm còn lại": 0.0158940397,
+      "silhouette (bỏ nhiễu)": 0.2013518542
+    },
+    {
+      "min_samples": 10,
+      "kdist_pct": "P50",
+      "eps": 0.0822939887,
+      "n_clusters": 2,
+      "tỷ lệ nhiễu (-1)": 0.307781457,
+      "tỷ lệ cụm lớn nhất": 0.6847682119,
+      "tỷ lệ các cụm còn lại": 0.0074503311,
+      "silhouette (bỏ nhiễu)": 0.3473014179
+    },
+    {
+      "min_samples": 10,
+      "kdist_pct": "P75",
+      "eps": 0.1030136798,
+      "n_clusters": 3,
+      "tỷ lệ nhiễu (-1)": 0.1155629139,
+      "tỷ lệ cụm lớn nhất": 0.8784768212,
+      "tỷ lệ các cụm còn lại": 0.0059602649,
+      "silhouette (bỏ nhiễu)": 0.3303238077
+    },
+    {
+      "min_samples": 10,
+      "kdist_pct": "P90",
+      "eps": 0.1264026141,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.0341059603,
+      "tỷ lệ cụm lớn nhất": 0.9658940397,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    },
+    {
+      "min_samples": 20,
+      "kdist_pct": "P10",
+      "eps": 0.0609997156,
+      "n_clusters": 4,
+      "tỷ lệ nhiễu (-1)": 0.7518211921,
+      "tỷ lệ cụm lớn nhất": 0.2284768212,
+      "tỷ lệ các cụm còn lại": 0.0197019868,
+      "silhouette (bỏ nhiễu)": 0.3650380315
+    },
+    {
+      "min_samples": 20,
+      "kdist_pct": "P25",
+      "eps": 0.0735859406,
+      "n_clusters": 2,
+      "tỷ lệ nhiễu (-1)": 0.5149006623,
+      "tỷ lệ cụm lớn nhất": 0.4735099338,
+      "tỷ lệ các cụm còn lại": 0.011589404,
+      "silhouette (bỏ nhiễu)": 0.4509577837
+    },
+    {
+      "min_samples": 20,
+      "kdist_pct": "P50",
+      "eps": 0.0904224784,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.2607615894,
+      "tỷ lệ cụm lớn nhất": 0.7392384106,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    },
+    {
+      "min_samples": 20,
+      "kdist_pct": "P75",
+      "eps": 0.1129638131,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.0995033113,
+      "tỷ lệ cụm lớn nhất": 0.9004966887,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    },
+    {
+      "min_samples": 20,
+      "kdist_pct": "P90",
+      "eps": 0.1394267742,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.0238410596,
+      "tỷ lệ cụm lớn nhất": 0.9761589404,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    },
+    {
+      "min_samples": 36,
+      "kdist_pct": "P10",
+      "eps": 0.066839314,
+      "n_clusters": 2,
+      "tỷ lệ nhiễu (-1)": 0.7216887417,
+      "tỷ lệ cụm lớn nhất": 0.267218543,
+      "tỷ lệ các cụm còn lại": 0.0110927152,
+      "silhouette (bỏ nhiễu)": 0.5333551289
+    },
+    {
+      "min_samples": 36,
+      "kdist_pct": "P25",
+      "eps": 0.0799966546,
+      "n_clusters": 3,
+      "tỷ lệ nhiễu (-1)": 0.4667218543,
+      "tỷ lệ cụm lớn nhất": 0.507781457,
+      "tỷ lệ các cụm còn lại": 0.0254966887,
+      "silhouette (bỏ nhiễu)": 0.3566446835
+    },
+    {
+      "min_samples": 36,
+      "kdist_pct": "P50",
+      "eps": 0.0978536355,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.223013245,
+      "tỷ lệ cụm lớn nhất": 0.776986755,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    },
+    {
+      "min_samples": 36,
+      "kdist_pct": "P75",
+      "eps": 0.1221207193,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.0836092715,
+      "tỷ lệ cụm lớn nhất": 0.9163907285,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    },
+    {
+      "min_samples": 36,
+      "kdist_pct": "P90",
+      "eps": 0.1524560799,
+      "n_clusters": 1,
+      "tỷ lệ nhiễu (-1)": 0.0198675497,
+      "tỷ lệ cụm lớn nhất": 0.9801324503,
+      "tỷ lệ các cụm còn lại": 0.0,
+      "silhouette (bỏ nhiễu)": null
+    }
+  ],
+  "cluster_profiles": [
+    {
+      "cluster": 0,
+      "user_count": 1371,
+      "top_genres": "Action (20.6%), Sci-Fi (13.9%), Thriller (11.4%), Drama (10.4%)"
+    },
+    {
+      "cluster": 1,
+      "user_count": 104,
+      "top_genres": "Horror (34.2%), Thriller (12.0%), Sci-Fi (10.3%), Comedy (10.0%)"
+    },
+    {
+      "cluster": 2,
+      "user_count": 2487,
+      "top_genres": "Comedy (17.0%), Drama (16.7%), Action (11.0%), Thriller (9.5%)"
+    },
+    {
+      "cluster": 3,
+      "user_count": 729,
+      "top_genres": "Comedy (36.0%), Drama (16.2%), Romance (11.6%), Action (5.5%)"
+    },
+    {
+      "cluster": 4,
+      "user_count": 1349,
+      "top_genres": "Drama (33.2%), Comedy (14.9%), Romance (8.6%), Thriller (8.2%)"
+    }
+  ],
+  "demographics": {
+    "Giới tính": {
+      "n": 6040,
+      "chi2_stat": 379.2403449326,
+      "dof": 4,
+      "p_value": 8.495213511e-81,
+      "p_value_permutation": 0.0004997501,
+      "cramers_v": 0.2505756105,
+      "cramers_v_corrected": 0.2492710661,
+      "cramers_v_df": 1,
+      "effect_size": "small",
+      "min_expected": 29.4264900662,
+      "share_expected_lt5": 0.0
+    },
+    "Độ tuổi": {
+      "n": 6040,
+      "chi2_stat": 190.3528707605,
+      "dof": 24,
+      "p_value": 7.598886129e-28,
+      "p_value_permutation": 0.0004997501,
+      "cramers_v": 0.0887628525,
+      "cramers_v_corrected": 0.0830052142,
+      "cramers_v_df": 4,
+      "effect_size": "small",
+      "min_expected": 3.8225165563,
+      "share_expected_lt5": 0.0285714286
+    },
+    "Nghề nghiệp": {
+      "n": 6040,
+      "chi2_stat": 387.5409374208,
+      "dof": 80,
+      "p_value": 6.887945568e-42,
+      "p_value_permutation": 0.0004997501,
+      "cramers_v": 0.1266514971,
+      "cramers_v_corrected": 0.1128593451,
+      "cramers_v_df": 4,
+      "effect_size": "small",
+      "min_expected": 0.2927152318,
+      "share_expected_lt5": 0.1619047619
+    }
+  }
+}
