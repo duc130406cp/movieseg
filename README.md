@@ -88,8 +88,6 @@ powershell -ExecutionPolicy Bypass -File .\run_all.ps1
 
 Sau khi hai dịch vụ khởi chạy, mở trình duyệt tại **[http://localhost:3000](http://localhost:3000)**.
 
----
-
 ## Cài đặt & Huấn luyện lại từ đầu (tùy chọn)
 
 ### Bước 1: Cài thư viện, tải MovieLens 1M và chia tập dữ liệu
@@ -129,7 +127,7 @@ python -m pytest -q
 
 ### Bước 3: Chạy thủ công Backend & Frontend (2 cửa sổ Terminal)
 
-**Terminal 1 — Backend (FastAPI tại thư mục gốc `movieseg/`):**
+**Terminal 1: Backend (FastAPI tại thư mục gốc `movieseg/`)**
 
 ```powershell
 python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
@@ -138,7 +136,7 @@ python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
 - Kiểm tra trạng thái: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
 - API Documentation (Swagger): [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
-**Terminal 2 — Frontend (Next.js, chạy tại thư mục `ui/`):**
+**Terminal 2: Frontend (Next.js, chạy tại thư mục `ui/`)**
 
 Trên Windows PowerShell, dùng `npm.cmd` để không bị lỗi chính sách `ExecutionPolicy` (`running scripts is disabled`):
 
