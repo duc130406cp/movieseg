@@ -57,6 +57,11 @@ out/
 # Local reference documents (proposal, specs for devs & agents)
 references/
 
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
 # Testing & temporary
 .pytest_cache/
 .coverage

@@ -112,7 +112,7 @@ python -m src.ncf --train --out models/artifacts --device auto
 python -m src.generate_v1_extras --out models/artifacts
 ```
 
-*(Tùy chọn) Lấy thêm poster phim thật từ TMDB (cần đặt biến môi trường `TMDB_READ_TOKEN` hoặc `TMDB_API_KEY`):*
+*(Tùy chọn) Lấy thêm poster phim thật từ TMDB (tham khảo `.env.example`, tạo file `.env` — đã được `.gitignore` bỏ qua — hoặc đặt biến môi trường `TMDB_READ_TOKEN` / `TMDB_API_KEY`):*
 
 ```powershell
 $env:TMDB_READ_TOKEN="your_tmdb_read_token"
@@ -168,3 +168,14 @@ Giao diện web được chia thành 5 khu vực chức năng (hỗ trợ chuy�
    - **Người dùng hiện có**: Nhập mã người dùng (`1`–`6,040`) hoặc chọn người dùng mẫu (`#1`, `#10`, `#42`, `#100`, `#500`), đổi mô hình (`Cluster-Aware MF`, `Global MF`, `Item-CF`, `NCF`, `Baseline`) và bấm **"Xem thêm 10 phim"** nếu muốn mở rộng danh sách.
 5. **So sánh mô hình**:
    - Đối chiếu 8 mô hình qua 3 thẻ chỉ số nổi bật (`RMSE thấp nhất`, `NDCG@10 cao nhất`, `Độ bao phủ cao nhất`), 3 biểu đồ cột đồng bộ màu theo mô hình và bảng số liệu `trung bình ± độ lệch chuẩn`.
+
+## Nguồn dữ liệu & Bản quyền
+
+- **MovieLens 1M:** Tập dữ liệu tương tác và thông tin phim/người dùng từ GroupLens Research.
+- **TMDB API (Poster phim):**
+  <p align="left">
+    <a href="https://www.themoviedb.org/"><img src="ui/public/tmdb-logo.svg" alt="TMDB Logo" width="72"></a>
+  </p>
+  This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+*Lưu ý cho thành viên nhóm: không commit API key/token lên repository (dùng file `.env` dựa trên `.env.example`) và không lưu trữ cache dữ liệu TMDB vượt quá 6 tháng theo điều khoản API của TMDB.*

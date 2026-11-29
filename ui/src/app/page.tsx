@@ -617,7 +617,7 @@ export default function Home() {
     "w-full h-9 px-3 text-[13px] rounded-[8px] border border-[var(--border)] bg-[var(--bg)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors duration-150";
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text-primary)]">
+    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text-primary)]">
       {/* Quiet 56px Top Bar */}
       <header className="sticky top-0 z-30 h-14 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
         <div className="max-w-[1320px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
@@ -701,7 +701,7 @@ export default function Home() {
         </div>
       </div>
 
-      <main className="max-w-[1320px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 w-full max-w-[1320px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {/* TAB 1: EDA */}
         {activeTab === "eda" && (
           <div className="space-y-6">
@@ -2124,6 +2124,25 @@ export default function Home() {
           </div>
         )}
       </main>
+
+      <footer className="border-t border-[var(--border)] bg-[var(--surface)] mt-8">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[12px] text-[var(--text-muted)]">
+          <div className="flex items-center gap-3">
+            <a
+              href="https://www.themoviedb.org/"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="The Movie Database (TMDB)"
+              className="shrink-0 opacity-90 hover:opacity-100 transition-opacity duration-150"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/tmdb-logo.svg" alt="TMDB" className="h-5 w-auto" />
+            </a>
+            <span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+          </div>
+          <span>MovieSeg · MovieLens 1M</span>
+        </div>
+      </footer>
     </div>
   );
 }
