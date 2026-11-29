@@ -1,0 +1,126 @@
+{
+  "meta": {
+    "created_at": "2026-11-29T01:55:46",
+    "k": 10,
+    "like_threshold": 4.0,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "n_grid": [
+      3,
+      5,
+      10
+    ],
+    "n_candidates": 5718,
+    "n_cold": 1715,
+    "n_cold_tune": 857,
+    "n_cold_report": 858,
+    "n_warm_users": 4325,
+    "n_warm_train_ratings": 480110,
+    "score": "alpha * cos(profile, item genre one-hot) + (1 - alpha) * minmax(global popularity); popularity = #warm users rating >= 4 in train; ties -> movie_id asc",
+    "profiles": "personal = l1 genre counts of the seed movies (as POST /recommend/cold-start); cluster = mean l1 genre profile (ratings >= 3, train) of the assigned K-means cluster; blend = beta * personal + (1 - beta) * cluster, l1 re-normalised",
+    "cluster_assignment": "api/main.py POST /recommend/cold-start: KMeans.predict on the l1 genre vector",
+    "cluster_popularity": "ClusterPopularityModel(w=1): share of the assigned cluster's warm users rating >= 4"
+  },
+  "by_n": {
+    "3": {
+      "best_method": "personal_profile",
+      "alpha": 0.5,
+      "beta": null,
+      "selected_on": "cold_tune (mean NDCG@10 over seeds)",
+      "tune_NDCG@10": 0.44966751101329033,
+      "report_NDCG@10": 0.4558773798733635,
+      "report_P@10": 0.43111888111888114,
+      "report_best_method": "blend_profile",
+      "params_all_methods": {
+        "most_popular": {
+          "alpha": null,
+          "beta": null
+        },
+        "personal_profile": {
+          "alpha": 0.5,
+          "beta": null
+        },
+        "cluster_profile": {
+          "alpha": 0.25,
+          "beta": null
+        },
+        "cluster_popularity": {
+          "alpha": null,
+          "beta": null
+        },
+        "blend_profile": {
+          "alpha": 0.5,
+          "beta": 0.75
+        }
+      }
+    },
+    "5": {
+      "best_method": "personal_profile",
+      "alpha": 0.5,
+      "beta": null,
+      "selected_on": "cold_tune (mean NDCG@10 over seeds)",
+      "tune_NDCG@10": 0.45779623052287577,
+      "report_NDCG@10": 0.459205628921777,
+      "report_P@10": 0.4354700854700854,
+      "report_best_method": "personal_profile",
+      "params_all_methods": {
+        "most_popular": {
+          "alpha": null,
+          "beta": null
+        },
+        "personal_profile": {
+          "alpha": 0.5,
+          "beta": null
+        },
+        "cluster_profile": {
+          "alpha": 0.5,
+          "beta": null
+        },
+        "cluster_popularity": {
+          "alpha": null,
+          "beta": null
+        },
+        "blend_profile": {
+          "alpha": 0.5,
+          "beta": 0.75
+        }
+      }
+    },
+    "10": {
+      "best_method": "personal_profile",
+      "alpha": 0.5,
+      "beta": null,
+      "selected_on": "cold_tune (mean NDCG@10 over seeds)",
+      "tune_NDCG@10": 0.44980745770098274,
+      "report_NDCG@10": 0.45165359903186314,
+      "report_P@10": 0.4272727272727273,
+      "report_best_method": "personal_profile",
+      "params_all_methods": {
+        "most_popular": {
+          "alpha": null,
+          "beta": null
+        },
+        "personal_profile": {
+          "alpha": 0.5,
+          "beta": null
+        },
+        "cluster_profile": {
+          "alpha": 0.5,
+          "beta": null
+        },
+        "cluster_popularity": {
+          "alpha": null,
+          "beta": null
+        },
+        "blend_profile": {
+          "alpha": 0.5,
+          "beta": 0.75
+        }
+      }
+    }
+  },
+  "h5_conclusion": "H5 bị bác bỏ ở mọi n (hồ sơ cá nhân tốt hơn): NDCG@10 cluster_profile - personal_profile trên cold_report, n=3: -0.0217 (cá nhân tốt hơn, p_holm=3.1e-06); n=5: -0.0186 (cá nhân tốt hơn, p_holm=1.5e-07); n=10: -0.0251 (cá nhân tốt hơn, p_holm=3.2e-14)."
+}
