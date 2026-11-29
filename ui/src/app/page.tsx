@@ -254,6 +254,14 @@ function MoonIcon() {
   );
 }
 
+function CloseIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className={className} aria-hidden="true">
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
+  );
+}
+
 function StarIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
@@ -1340,17 +1348,32 @@ export default function Home() {
                   </div>
 
                   <div>
-                    <input
-                      id="coldstart-movie-search"
-                      name="searchQuery"
-                      aria-label="Tìm phim theo tên"
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => handleSearchMovie(e.target.value)}
-                      placeholder="Tìm phim theo tên (Matrix, Star Wars, Toy Story...)"
-                      className={inputClass}
-                    />
+                    <div className="relative">
+                      <input
+                        id="coldstart-movie-search"
+                        name="searchQuery"
+                        aria-label="Tìm phim theo tên"
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => handleSearchMovie(e.target.value)}
+                        placeholder="Tìm phim theo tên (Matrix, Star Wars, Toy Story...)"
+                        className={`${inputClass} pr-9`}
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => handleSearchMovie("")}
+                          aria-label="Xóa từ khóa tìm kiếm"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--raised)] transition-colors duration-150"
+                        >
+                          <CloseIcon />
+                        </button>
+                      )}
+                    </div>
                     {searching && <p className="text-[12px] text-[var(--text-muted)] mt-1.5">Đang tìm kiếm...</p>}
+                    {!searching && searchQuery.trim().length > 0 && searchResults.length === 0 && (
+                      <p className="text-[12px] text-[var(--text-muted)] mt-1.5">Không tìm thấy phim phù hợp.</p>
+                    )}
                     {searchResults.length > 0 && (
                       <div className="mt-2 border border-[var(--border)] rounded-[8px] divide-y divide-[var(--border)] max-h-48 overflow-y-auto bg-[var(--bg)]">
                         {searchResults.map((m) => {
@@ -1360,16 +1383,16 @@ export default function Home() {
                               key={m.movie_id}
                               type="button"
                               onClick={() => handleToggleMovie(m)}
-                              className={`w-full text-left px-3 py-2 text-[13px] flex justify-between items-center transition-colors duration-150 ${
+                              className={`w-full text-left px-3 py-2 text-[13px] flex justify-between items-center gap-3 transition-colors duration-150 ${
                                 isSelected ? "bg-[var(--accent-soft)] text-[var(--text-primary)]" : "hover:bg-[var(--raised)]"
                               }`}
                             >
-                              <span>
-                                <span className="font-medium">{m.title}</span>
+                              <span className="min-w-0 truncate">
+                                <span className="font-medium">{formatDisplayTitle(m.title)}</span>
                                 <span className="text-[var(--text-muted)] ml-2 text-[12px]">{m.genres}</span>
                               </span>
-                              <span className="text-[12px] font-medium text-[var(--accent)]">
-                                {isSelected ? "Đã chọn" : "Chọn"}
+                              <span className="text-[12px] font-medium text-[var(--accent)] shrink-0">
+                                {isSelected ? "Đã chọn" : "+ Chọn"}
                               </span>
                             </button>
                           );
@@ -1401,55 +1424,85 @@ export default function Home() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-3 pt-4 border-t border-[var(--border)]">
-                    <div className="flex flex-col sm:flex-row sm:items-end gap-3 w-full md:w-auto">
-                      <div className="w-full sm:w-52">
-                        <label htmlFor="coldstart-model" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">
-                          Mô hình gợi ý
-                        </label>
-                        <select
-                          id="coldstart-model"
-                          name="coldStartModel"
-                          value={coldStartModel}
-                          onChange={(e) => setColdStartModel(e.target.value)}
-                          className={inputClass}
+                  <div className="p-3.5 rounded-[10px] bg-[var(--bg)] border border-[var(--border)] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[var(--text-secondary)]">
+                        Phim đã chọn{" "}
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                          ({selectedMovies.length})
+                        </span>
+                      </span>
+                      {selectedMovies.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedMovies([]);
+                            setColdStartResult(null);
+                            setColdStartK(10);
+                          }}
+                          className="text-[12px] text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors duration-150"
                         >
-                          <option value="cluster">Cluster-Aware MF</option>
-                          <option value="cluster_popularity">ClusterPop</option>
-                          <option value="mf">Global MF</option>
-                          <option value="most_popular">MostPop</option>
-                          <option value="baseline">Baseline</option>
-                        </select>
-                      </div>
-                      <div className="text-[13px] text-[var(--text-secondary)] pb-2">
-                        Đã chọn{" "}
-                        <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
-                          {selectedMovies.length}
-                        </span>{" "}
-                        phim
-                      </div>
+                          Xóa tất cả
+                        </button>
+                      )}
                     </div>
-                    <div className="flex gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedMovies([]);
-                          setColdStartResult(null);
-                          setColdStartK(10);
-                        }}
-                        className={secondaryBtnClass}
+                    {selectedMovies.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedMovies.map((m) => {
+                          const display = formatDisplayTitle(m.title);
+                          return (
+                            <span
+                              key={m.movie_id}
+                              className="inline-flex items-center gap-1.5 h-8 pl-2.5 pr-1.5 rounded-[6px] text-[12px] bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                            >
+                              <span>{display}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleMovie(m)}
+                                aria-label={`Bỏ chọn ${display}`}
+                                title={`Bỏ chọn ${display}`}
+                                className="w-5 h-5 rounded-[4px] inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--negative)] hover:bg-[var(--raised)] transition-colors duration-150"
+                              >
+                                <CloseIcon className="w-3 h-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[12px] text-[var(--text-muted)]">
+                        Chưa chọn phim nào. Nhập tên phim ở ô tìm kiếm hoặc chọn nhanh từ danh sách bên trên.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-end gap-3 pt-4 border-t border-[var(--border)]">
+                    <div className="w-full sm:w-60">
+                      <label htmlFor="coldstart-model" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">
+                        Mô hình gợi ý
+                      </label>
+                      <select
+                        id="coldstart-model"
+                        name="coldStartModel"
+                        value={coldStartModel}
+                        onChange={(e) => setColdStartModel(e.target.value)}
+                        className={inputClass}
                       >
-                        Xóa tất cả
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitColdStart(10, false)}
-                        disabled={selectedMovies.length === 0 || loadingColdStart}
-                        className={primaryBtnClass}
-                      >
-                        {loadingColdStart ? "Đang tính toán..." : "Nhận gợi ý phim"}
-                      </button>
+                        <option value="cluster">Cluster-Aware MF</option>
+                        <option value="cluster_popularity">ClusterPop</option>
+                        <option value="mf">Global MF</option>
+                        <option value="most_popular">MostPop</option>
+                        <option value="baseline">Baseline</option>
+                      </select>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSubmitColdStart(10, false)}
+                      disabled={selectedMovies.length === 0 || loadingColdStart}
+                      className={primaryBtnClass}
+                    >
+                      {loadingColdStart ? "Đang tính toán..." : "Nhận gợi ý phim"}
+                    </button>
                   </div>
                 </div>
 
