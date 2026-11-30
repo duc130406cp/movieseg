@@ -43,3 +43,26 @@ def test_check_movies_recomputes_from_tmdb_genres():
     assert any("no MovieLens genre" in m for m in messages)          # D is empty after mapping
     assert any("fetched_at" in m for m in messages)                  # D lacks fetched_at
     assert not any("'A'" in m or "'B'" in m for m in messages)
+
+
+def test_check_movies_handles_pipe_strings_genre_ids_and_top_level_meta():
+    movies = [
+        {
+            "title": "Mai",
+            "genres": "Drama|Romance",
+            "genre_ids": [18, 10749],
+            "release_status": "now_showing",
+            "is_vietnamese": True,
+        },
+        {
+            "title": "Dune 2",
+            "genres": ["Action", "Adventure", "Sci-Fi"],
+            "tmdb_genre_ids": [28, 12, 878],
+            "release_status": "coming_soon",
+            "is_vietnamese": False,
+        },
+    ]
+    result = check_movies(movies, top_level_meta={"source": "tmdb", "fetched_at": "2026-11-29"})
+    assert result["issues"] == []
+    assert result["n_vietnamese"] == 1
+    assert result["release_status_counts"] == {"now_showing": 1, "coming_soon": 1}
