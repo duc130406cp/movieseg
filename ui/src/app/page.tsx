@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import {
   Bar,
   BarChart,
@@ -20,7 +20,13 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 interface MovieItem {
   movie_id: number;
   title: string;
+  original_title?: string;
+  english_title?: string;
   genres: string;
+  poster_url?: string;
+  source?: string;
+  release_tag?: string | null;
+  is_vietnamese?: boolean;
 }
 
 interface RecommendationItem {
@@ -30,6 +36,59 @@ interface RecommendationItem {
   predicted_rating?: number;
   reason?: string;
   poster_url?: string;
+}
+
+interface NewReleaseItem {
+  movie_id: number;
+  tmdb_id: number;
+  title: string;
+  original_title: string;
+  english_title?: string;
+  genres: string;
+  tmdb_genres?: string[];
+  release_date: string;
+  release_status: string;
+  release_tag: string | null;
+  is_vietnamese: boolean;
+  vote_average: number;
+  vote_count: number;
+  popularity: number;
+  cosine_score: number;
+  match_score: number;
+  reason: string;
+  source: string;
+  poster_url?: string;
+  overview?: string;
+}
+
+interface NewReleasesResponse {
+  cluster_id: number | null;
+  cluster_description: string;
+  category: "all" | "now_showing" | "coming_soon" | "vn";
+  algorithm: string;
+  personalized?: boolean;
+  n_favorites_used?: number;
+  k: number;
+  total_candidates: number;
+  fetched_at: string | null;
+  tmdb_attribution: string;
+  recommendations: NewReleaseItem[];
+}
+
+interface UserHistoryItem {
+  movie_id: number;
+  title: string;
+  genres: string;
+  rating: number;
+  poster_url?: string;
+}
+
+interface UserHistoryResponse {
+  user_id: number;
+  total_rated: number;
+  liked_count: number;
+  top_genres: string[];
+  top_movies: UserHistoryItem[];
 }
 
 interface UserClusterData {
@@ -211,16 +270,20 @@ const MODEL_DISPLAY_NAMES: Record<string, string> = {
 };
 
 const QUICK_MOVIES: MovieItem[] = [
-  { movie_id: 1, title: "Toy Story (1995)", genres: "Animation|Children's|Comedy" },
-  { movie_id: 2571, title: "Matrix, The (1999)", genres: "Action|Sci-Fi|Thriller" },
-  { movie_id: 480, title: "Jurassic Park (1993)", genres: "Action|Adventure|Sci-Fi" },
-  { movie_id: 858, title: "Godfather, The (1972)", genres: "Action|Crime|Drama" },
-  { movie_id: 260, title: "Star Wars: Episode IV (1977)", genres: "Action|Adventure|Fantasy|Sci-Fi" },
-  { movie_id: 296, title: "Pulp Fiction (1994)", genres: "Crime|Drama" },
-  { movie_id: 318, title: "Shawshank Redemption, The (1994)", genres: "Drama" },
-  { movie_id: 593, title: "Silence of the Lambs, The (1991)", genres: "Drama|Thriller" },
-  { movie_id: 1270, title: "Back to the Future (1985)", genres: "Comedy|Sci-Fi" },
-  { movie_id: 356, title: "Forrest Gump (1994)", genres: "Comedy|Romance|War" },
+  { movie_id: 1, title: "Toy Story (1995)", genres: "Animation|Children's|Comedy", source: "movielens" },
+  { movie_id: 2571, title: "Matrix, The (1999)", genres: "Action|Sci-Fi|Thriller", source: "movielens" },
+  { movie_id: 480, title: "Jurassic Park (1993)", genres: "Action|Adventure|Sci-Fi", source: "movielens" },
+  { movie_id: 858, title: "Godfather, The (1972)", genres: "Action|Crime|Drama", source: "movielens" },
+  { movie_id: 260, title: "Star Wars: Episode IV (1977)", genres: "Action|Adventure|Fantasy|Sci-Fi", source: "movielens" },
+  { movie_id: 296, title: "Pulp Fiction (1994)", genres: "Crime|Drama", source: "movielens" },
+  { movie_id: 318, title: "Shawshank Redemption, The (1994)", genres: "Drama", source: "movielens" },
+  { movie_id: 356, title: "Forrest Gump (1994)", genres: "Comedy|Romance|War", source: "movielens" },
+  { movie_id: 2210973, title: "Mai (2024)", genres: "Drama|Romance", source: "tmdb", is_vietnamese: true },
+  { movie_id: 1618010, title: "Mắt Biếc (2019)", genres: "Drama|Romance", source: "tmdb", is_vietnamese: true },
+  { movie_id: 1567973, title: "Hai Phượng (2019)", genres: "Action|Drama|Thriller", source: "tmdb", is_vietnamese: true },
+  { movie_id: 1372058, title: "Tên Cậu Là Gì? (2017)", english_title: "Your Name.", genres: "Animation|Drama|Romance", source: "tmdb" },
+  { movie_id: 1000129, title: "Vùng Đất Linh Hồn (2025)", english_title: "Spirited Away", genres: "Adventure|Animation|Children's|Fantasy", source: "tmdb" },
+  { movie_id: 1635302, title: "Thanh Gươm Diệt Quỷ: Chuyến Tàu Vô Tận (2020)", english_title: "Demon Slayer -Kimetsu no Yaiba- The Movie: Mugen Train", genres: "Action|Animation|Fantasy", source: "tmdb" },
 ];
 
 function formatNumber(val: number | undefined | null): string {
@@ -305,15 +368,30 @@ export default function Home() {
   } | null>(null);
   const [loadingColdStart, setLoadingColdStart] = useState<boolean>(false);
   const [loadingMoreColdStart, setLoadingMoreColdStart] = useState<boolean>(false);
+  const [coldStartError, setColdStartError] = useState<string | null>(null);
 
   const [sampleUserId, setSampleUserId] = useState<number>(1);
-  const [selectedModel, setSelectedModel] = useState<string>("cluster");
+  const [inspectedUserId, setInspectedUserId] = useState<number | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>("cluster_popularity");
+  const [sampleRecModel, setSampleRecModel] = useState<string>("cluster_popularity");
   const [topK, setTopK] = useState<number>(10);
+  const [sampleRequestedK, setSampleRequestedK] = useState<number>(10);
   const [sampleCluster, setSampleCluster] = useState<UserClusterData | null>(null);
+  const [sampleHistory, setSampleHistory] = useState<UserHistoryResponse | null>(null);
   const [sampleRecs, setSampleRecs] = useState<RecommendationItem[]>([]);
+  const [sampleExcludedCount, setSampleExcludedCount] = useState<number>(0);
   const [loadingSample, setLoadingSample] = useState<boolean>(false);
   const [loadingMoreSample, setLoadingMoreSample] = useState<boolean>(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
+
+  const [submittedFavIds, setSubmittedFavIds] = useState<number[]>([]);
+  const [newReleasesPersonalMode, setNewReleasesPersonalMode] = useState<"cluster" | "personal" | "user">("cluster");
+  const [newReleasesCategory, setNewReleasesCategory] = useState<"all" | "now_showing" | "coming_soon" | "vn">("all");
+  const [newReleasesClusterId, setNewReleasesClusterId] = useState<number | null>(null);
+  const [newReleasesK, setNewReleasesK] = useState<number>(10);
+  const [newReleasesData, setNewReleasesData] = useState<NewReleasesResponse | null>(null);
+  const [loadingNewReleases, setLoadingNewReleases] = useState<boolean>(false);
+  const [loadingMoreNewReleases, setLoadingMoreNewReleases] = useState<boolean>(false);
 
   const [metricsData, setMetricsData] = useState<MetricsSchema | null>(null);
 
@@ -335,11 +413,25 @@ export default function Home() {
   };
 
   useEffect(() => {
-    fetch(`${API_BASE}/health`)
-      .then((res) => res.json())
-      .then((data) => setApiOnline(data.status === "healthy"))
-      .catch(() => setApiOnline(false));
-  }, []);
+    let active = true;
+    const checkHealth = () => {
+      fetch(`${API_BASE}/health`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (active) setApiOnline(Boolean(data && data.status === "healthy"));
+        })
+        .catch(() => {
+          if (active) setApiOnline(false);
+        });
+    };
+    checkHealth();
+    const intervalMs = apiOnline === true ? 20000 : 3000;
+    const timer = window.setInterval(checkHealth, intervalMs);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [apiOnline]);
 
   useEffect(() => {
     if ((activeTab === "eda" || activeTab === "clusters") && !edaData) {
@@ -406,24 +498,65 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  const handleSearchMovie = async (query: string) => {
+  const searchDebounceRef = useRef<number | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const newReleasesAbortRef = useRef<AbortController | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const [searchFocused, setSearchFocused] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+      if (searchAbortRef.current) searchAbortRef.current.abort();
+      if (newReleasesAbortRef.current) newReleasesAbortRef.current.abort();
+    };
+  }, []);
+
+  const handleSearchMovie = (query: string) => {
     setSearchQuery(query);
+    setSearchFocused(true);
+    if (searchDebounceRef.current) {
+      window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+      searchAbortRef.current = null;
+    }
     if (!query.trim()) {
       setSearchResults([]);
+      setSearching(false);
       return;
     }
     setSearching(true);
-    try {
-      const res = await fetch(`${API_BASE}/movies?q=${encodeURIComponent(query)}&limit=6`);
-      if (res.ok) {
-        const data = await res.json();
-        setSearchResults(data.movies || []);
+    searchDebounceRef.current = window.setTimeout(async () => {
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      try {
+        const res = await fetch(`${API_BASE}/movies?q=${encodeURIComponent(query.trim())}&limit=8`, {
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setApiOnline(true);
+          setSearchResults(data.movies || []);
+        }
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        setSearchResults([]);
+      } finally {
+        if (searchAbortRef.current === controller) {
+          setSearching(false);
+        }
       }
-    } catch {
-      setSearchResults([]);
-    } finally {
-      setSearching(false);
-    }
+    }, 250);
   };
 
   const handleToggleMovie = (movie: MovieItem) => {
@@ -436,29 +569,49 @@ export default function Home() {
     });
   };
 
+  const submittedFavKey = submittedFavIds.join(",");
+
   const handleSubmitColdStart = async (nextK = 10, isLoadMore = false) => {
-    if (selectedMovies.length === 0) return;
+    const favIds =
+      isLoadMore && submittedFavIds.length > 0
+        ? submittedFavIds
+        : selectedMovies.map((m) => m.movie_id);
+    if (favIds.length === 0) return;
+    const activeModel =
+      isLoadMore && coldStartResult?.model ? coldStartResult.model : coldStartModel;
     if (isLoadMore) {
       setLoadingMoreColdStart(true);
     } else {
       setLoadingColdStart(true);
     }
+    setColdStartError(null);
     try {
       const res = await fetch(`${API_BASE}/recommend/cold-start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          favorite_movie_ids: selectedMovies.map((m) => m.movie_id),
+          favorite_movie_ids: favIds,
           k: nextK,
-          model: coldStartModel,
+          model: activeModel,
         }),
       });
       if (res.ok) {
         const data = await res.json();
         setColdStartK(nextK);
         setColdStartResult(data);
+        if (!isLoadMore) {
+          setSubmittedFavIds(favIds);
+          setNewReleasesPersonalMode("personal");
+          if (typeof data.predicted_cluster === "number") {
+            setNewReleasesClusterId(data.predicted_cluster);
+          }
+        }
+      } else {
+        const err = await res.json().catch(() => null);
+        setColdStartError(err?.detail || "Không thể tính toán gợi ý cold-start");
       }
     } catch {
+      setColdStartError("Không thể kết nối đến backend API");
     } finally {
       setLoadingColdStart(false);
       setLoadingMoreColdStart(false);
@@ -466,7 +619,9 @@ export default function Home() {
   };
 
   const handleInspectSampleUser = async (uid: number, overrideK?: number, isLoadMore = false) => {
-    const requestK = overrideK ?? topK;
+    const safeTopK = Number.isFinite(topK) ? Math.min(50, Math.max(1, Math.round(topK))) : 10;
+    const requestK = overrideK ?? safeTopK;
+    const activeModel = isLoadMore ? sampleRecModel : selectedModel;
     setSampleUserId(uid);
     if (isLoadMore) {
       setLoadingMoreSample(true);
@@ -475,22 +630,43 @@ export default function Home() {
     }
     setSampleError(null);
     try {
-      const [clusterRes, recRes] = await Promise.all([
+      const [clusterRes, recRes, historyRes] = await Promise.all([
         fetch(`${API_BASE}/users/${uid}/cluster`),
-        fetch(`${API_BASE}/users/${uid}/recommendations?k=${requestK}&model=${selectedModel}`),
+        fetch(`${API_BASE}/users/${uid}/recommendations?k=${requestK}&model=${activeModel}`),
+        isLoadMore ? Promise.resolve(null) : fetch(`${API_BASE}/users/${uid}/history?limit=8`),
       ]);
       if (clusterRes.ok) {
         const cData = await clusterRes.json();
         setSampleCluster(cData);
+        if (!isLoadMore) {
+          setInspectedUserId(uid);
+          setNewReleasesPersonalMode("user");
+          if (typeof cData.cluster === "number") {
+            setNewReleasesClusterId(cData.cluster);
+          }
+        }
+      } else if (!isLoadMore) {
+        setSampleCluster(null);
+        setInspectedUserId(null);
+        setNewReleasesPersonalMode((prev) => (prev === "user" ? "cluster" : prev));
+      }
+      if (historyRes && historyRes.ok) {
+        const hData: UserHistoryResponse = await historyRes.json();
+        setSampleHistory(hData);
+      } else if (!isLoadMore && historyRes) {
+        setSampleHistory(null);
       }
       if (recRes.ok) {
         const rData = await recRes.json();
-        setTopK(requestK);
+        setSampleRequestedK(requestK);
+        setSampleRecModel(rData.model || activeModel);
+        setSampleExcludedCount(typeof rData.excluded_watched_count === "number" ? rData.excluded_watched_count : 0);
         setSampleRecs(rData.recommendations || []);
       } else {
         const err = await recRes.json().catch(() => null);
         setSampleRecs([]);
-        setSampleError(err?.detail || `Không thể tải gợi ý cho mô hình '${selectedModel}'`);
+        setSampleExcludedCount(0);
+        setSampleError(err?.detail || `Không thể tải gợi ý cho người dùng #${uid} (${activeModel})`);
       }
     } catch {
       setSampleError("Không thể kết nối đến backend API");
@@ -499,6 +675,69 @@ export default function Home() {
       setLoadingMoreSample(false);
     }
   };
+
+  const handleFetchNewReleases = async (
+    clusterId: number | null,
+    category: "all" | "now_showing" | "coming_soon" | "vn",
+    nextK = 10,
+    isLoadMore = false,
+    options?: { mode?: "cluster" | "personal" | "user"; favKey?: string; userId?: number | null }
+  ) => {
+    const mode = options?.mode ?? newReleasesPersonalMode;
+    const favKey = options?.favKey ?? submittedFavKey;
+    const uid = options?.userId ?? inspectedUserId;
+    if (newReleasesAbortRef.current) {
+      newReleasesAbortRef.current.abort();
+      newReleasesAbortRef.current = null;
+    }
+    const controller = new AbortController();
+    newReleasesAbortRef.current = controller;
+    if (isLoadMore) {
+      setLoadingMoreNewReleases(true);
+    } else {
+      setLoadingNewReleases(true);
+    }
+    try {
+      const params = new URLSearchParams();
+      if (clusterId !== null) params.append("cluster_id", clusterId.toString());
+      params.append("category", category);
+      params.append("k", nextK.toString());
+      if (mode === "personal" && favKey) {
+        params.append("favorite_movie_ids", favKey);
+      } else if (mode === "user" && uid !== null) {
+        params.append("user_id", uid.toString());
+      }
+      const res = await fetch(`${API_BASE}/recommend/new-releases?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data: NewReleasesResponse = await res.json();
+        setNewReleasesK(nextK);
+        setNewReleasesData(data);
+      } else {
+        setNewReleasesData(null);
+      }
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
+      setNewReleasesData(null);
+    } finally {
+      if (newReleasesAbortRef.current === controller) {
+        setLoadingNewReleases(false);
+        setLoadingMoreNewReleases(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "recommend") {
+      handleFetchNewReleases(newReleasesClusterId, newReleasesCategory, 10, false, {
+        mode: newReleasesPersonalMode,
+        favKey: submittedFavKey,
+        userId: inspectedUserId,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, newReleasesClusterId, newReleasesCategory, newReleasesPersonalMode, submittedFavKey, inspectedUserId]);
 
   const metricsRows = useMemo(() => {
     if (!metricsData?.models) return [];
@@ -619,7 +858,7 @@ export default function Home() {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text-primary)]">
       {/* Quiet 56px Top Bar */}
-      <header className="sticky top-0 z-30 h-14 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 h-14 border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="max-w-[1320px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 shrink-0">
             <BrandLogo className="w-7 h-7 text-[var(--text-primary)]" />
@@ -1314,7 +1553,16 @@ export default function Home() {
               <div className="inline-flex p-1 rounded-[10px] bg-[var(--raised)] border border-[var(--border)] shrink-0 self-start">
                 <button
                   type="button"
-                  onClick={() => setRecommendMode("coldstart")}
+                  onClick={() => {
+                    setRecommendMode("coldstart");
+                    if (submittedFavIds.length > 0) {
+                      setNewReleasesPersonalMode("personal");
+                      setNewReleasesClusterId(coldStartResult ? coldStartResult.predicted_cluster : null);
+                    } else if (newReleasesPersonalMode === "user") {
+                      setNewReleasesPersonalMode("cluster");
+                      setNewReleasesClusterId(coldStartResult ? coldStartResult.predicted_cluster : null);
+                    }
+                  }}
                   className={`h-8 px-3 rounded-[6px] text-[13px] font-medium transition-colors duration-150 ${
                     recommendMode === "coldstart"
                       ? "bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)]"
@@ -1325,7 +1573,16 @@ export default function Home() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRecommendMode("sample")}
+                  onClick={() => {
+                    setRecommendMode("sample");
+                    if (inspectedUserId !== null) {
+                      setNewReleasesPersonalMode("user");
+                      setNewReleasesClusterId(sampleCluster ? sampleCluster.cluster : null);
+                    } else if (newReleasesPersonalMode === "personal") {
+                      setNewReleasesPersonalMode("cluster");
+                      setNewReleasesClusterId(sampleCluster ? sampleCluster.cluster : null);
+                    }
+                  }}
                   className={`h-8 px-3 rounded-[6px] text-[13px] font-medium transition-colors duration-150 ${
                     recommendMode === "sample"
                       ? "bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)]"
@@ -1347,7 +1604,7 @@ export default function Home() {
                     </p>
                   </div>
 
-                  <div>
+                  <div ref={searchBoxRef} className="relative">
                     <div className="relative">
                       <input
                         id="coldstart-movie-search"
@@ -1355,8 +1612,12 @@ export default function Home() {
                         aria-label="Tìm phim theo tên"
                         type="text"
                         value={searchQuery}
+                        onFocus={() => setSearchFocused(true)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setSearchFocused(false);
+                        }}
                         onChange={(e) => handleSearchMovie(e.target.value)}
-                        placeholder="Tìm phim theo tên (Matrix, Star Wars, Toy Story...)"
+                        placeholder="Tìm phim MovieLens hoặc phim Việt / chiếu rạp (Matrix, Your Name, Mai, Chiikawa...)"
                         className={`${inputClass} pr-9`}
                       />
                       {searchQuery && (
@@ -1370,39 +1631,88 @@ export default function Home() {
                         </button>
                       )}
                     </div>
-                    {searching && <p className="text-[12px] text-[var(--text-muted)] mt-1.5">Đang tìm kiếm...</p>}
-                    {!searching && searchQuery.trim().length > 0 && searchResults.length === 0 && (
-                      <p className="text-[12px] text-[var(--text-muted)] mt-1.5">Không tìm thấy phim phù hợp.</p>
-                    )}
-                    {searchResults.length > 0 && (
-                      <div className="mt-2 border border-[var(--border)] rounded-[8px] divide-y divide-[var(--border)] max-h-48 overflow-y-auto bg-[var(--bg)]">
-                        {searchResults.map((m) => {
-                          const isSelected = selectedMovies.some((s) => s.movie_id === m.movie_id);
-                          return (
-                            <button
-                              key={m.movie_id}
-                              type="button"
-                              onClick={() => handleToggleMovie(m)}
-                              className={`w-full text-left px-3 py-2 text-[13px] flex justify-between items-center gap-3 transition-colors duration-150 ${
-                                isSelected ? "bg-[var(--accent-soft)] text-[var(--text-primary)]" : "hover:bg-[var(--raised)]"
-                              }`}
-                            >
-                              <span className="min-w-0 truncate">
-                                <span className="font-medium">{formatDisplayTitle(m.title)}</span>
-                                <span className="text-[var(--text-muted)] ml-2 text-[12px]">{m.genres}</span>
-                              </span>
-                              <span className="text-[12px] font-medium text-[var(--accent)] shrink-0">
-                                {isSelected ? "Đã chọn" : "+ Chọn"}
-                              </span>
-                            </button>
-                          );
-                        })}
+                    {searchFocused && searchQuery.trim().length > 0 && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-30 border border-[var(--border-strong)] rounded-[10px] shadow-lg bg-[var(--surface)] overflow-hidden">
+                        {searching && searchResults.length === 0 ? (
+                          <p className="px-3.5 py-3 text-[12px] text-[var(--text-muted)]">Đang tìm kiếm...</p>
+                        ) : !searching && searchResults.length === 0 ? (
+                          <p className="px-3.5 py-3 text-[12px] text-[var(--text-muted)]">Không tìm thấy phim phù hợp.</p>
+                        ) : (
+                          <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
+                            {searchResults.map((m) => {
+                              const isSelected = selectedMovies.some((s) => s.movie_id === m.movie_id);
+                              const parsed = parseMovieTitle(m.title);
+                              const subtitleTitle = (m.english_title || m.original_title || "").trim();
+                              const showSubtitle =
+                                Boolean(subtitleTitle) &&
+                                subtitleTitle.toLowerCase() !== parsed.cleanTitle.trim().toLowerCase();
+                              return (
+                                <button
+                                  key={m.movie_id}
+                                  type="button"
+                                  onClick={() => handleToggleMovie(m)}
+                                  className={`w-full text-left px-3 py-2 text-[13px] flex justify-between items-center gap-3 transition-colors duration-150 ${
+                                    isSelected ? "bg-[var(--accent-soft)] text-[var(--text-primary)]" : "hover:bg-[var(--raised)]"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    <div className="w-8 h-11 rounded-[4px] overflow-hidden border border-[var(--border)] bg-[var(--raised)] shrink-0 flex items-center justify-center text-[10px] font-mono text-[var(--text-muted)]">
+                                      {m.poster_url ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                          src={m.poster_url}
+                                          alt={parsed.cleanTitle}
+                                          className="w-full h-full object-cover"
+                                          loading="lazy"
+                                        />
+                                      ) : (
+                                        <span>{parsed.cleanTitle.slice(0, 2).toUpperCase()}</span>
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-medium truncate">{formatDisplayTitle(m.title)}</span>
+                                        {m.release_tag && (
+                                          <span
+                                            className={`px-1.5 py-0.5 text-[10px] rounded-[4px] font-medium shrink-0 ${
+                                              m.release_tag === "Đang chiếu"
+                                                ? "bg-[var(--positive-soft)] text-[var(--positive)]"
+                                                : "bg-[var(--accent-soft)] text-[var(--accent)]"
+                                            }`}
+                                          >
+                                            {m.release_tag}
+                                          </span>
+                                        )}
+                                        {!m.release_tag && m.source === "tmdb" && (
+                                          <span className="px-1.5 py-0.5 text-[10px] rounded-[4px] bg-[var(--raised)] text-[var(--text-muted)] border border-[var(--border)] shrink-0">
+                                            {m.is_vietnamese ? "Phim Việt" : "TMDB"}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {showSubtitle && (
+                                        <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                                          ({subtitleTitle})
+                                        </div>
+                                      )}
+                                      <div className="text-[11px] text-[var(--text-muted)] truncate">{m.genres}</div>
+                                    </div>
+                                  </div>
+                                  <span className="text-[12px] font-medium text-[var(--accent)] shrink-0">
+                                    {isSelected ? "Đã chọn" : "+ Chọn"}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
 
                   <div>
-                    <span className="text-[12px] text-[var(--text-muted)] block mb-2">Chọn nhanh phim phổ biến</span>
+                    <span className="text-[12px] text-[var(--text-muted)] block mb-2">
+                      Chọn nhanh phim kinh điển MovieLens, phim Việt và anime
+                    </span>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_MOVIES.map((m) => {
                         const isSelected = selectedMovies.some((s) => s.movie_id === m.movie_id);
@@ -1411,13 +1721,18 @@ export default function Home() {
                             key={m.movie_id}
                             type="button"
                             onClick={() => handleToggleMovie(m)}
-                            className={`h-8 px-3 rounded-[6px] text-[12px] border transition-colors duration-150 ${
+                            className={`h-8 px-3 rounded-[6px] text-[12px] border transition-colors duration-150 inline-flex items-center gap-1.5 ${
                               isSelected
                                 ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40 font-medium"
                                 : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
                             }`}
                           >
-                            {formatDisplayTitle(m.title)}
+                            <span>{formatDisplayTitle(m.title)}</span>
+                            {m.source === "tmdb" && (
+                              <span className="text-[10px] px-1 py-0.2 rounded-[3px] bg-[var(--raised)] text-[var(--text-muted)] border border-[var(--border)]">
+                                {m.is_vietnamese ? "VN" : "TMDB"}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1439,6 +1754,9 @@ export default function Home() {
                             setSelectedMovies([]);
                             setColdStartResult(null);
                             setColdStartK(10);
+                            setSubmittedFavIds([]);
+                            setNewReleasesPersonalMode("cluster");
+                            setNewReleasesClusterId(null);
                           }}
                           className="text-[12px] text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors duration-150"
                         >
@@ -1479,7 +1797,7 @@ export default function Home() {
                   <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-end gap-3 pt-4 border-t border-[var(--border)]">
                     <div className="w-full sm:w-60">
                       <label htmlFor="coldstart-model" className="block text-[12px] text-[var(--text-secondary)] mb-1.5">
-                        Mô hình gợi ý
+                        Mô hình gợi ý MovieLens
                       </label>
                       <select
                         id="coldstart-model"
@@ -1506,11 +1824,19 @@ export default function Home() {
                   </div>
                 </div>
 
+                {coldStartError && (
+                  <div className="p-3.5 rounded-[10px] border border-[var(--negative)]/30 bg-[var(--negative)]/10 text-[13px] text-[var(--negative)]">
+                    {coldStartError}
+                  </div>
+                )}
+
                 {coldStartResult && (
                   <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
                       <div>
-                        <span className="text-[12px] text-[var(--text-muted)] block">Phân khúc dự đoán</span>
+                        <span className="text-[12px] text-[var(--text-muted)] block">
+                          Phim kinh điển MovieLens 1M (Collaborative / Matrix Factorization)
+                        </span>
                         <span className="text-[15px] font-medium text-[var(--text-primary)] inline-flex items-center gap-2 mt-0.5">
                           <span
                             className="w-2.5 h-2.5 rounded-full"
@@ -1618,7 +1944,7 @@ export default function Home() {
                       })}
                     </div>
 
-                    {coldStartK < 50 && (
+                    {coldStartK < 50 && coldStartResult.recommendations.length >= coldStartK && (
                       <div className="pt-2 flex justify-center">
                         <button
                           type="button"
@@ -1661,10 +1987,13 @@ export default function Home() {
                         onChange={(e) => setSelectedModel(e.target.value)}
                         className={inputClass}
                       >
+                        <option value="cluster_popularity">ClusterPop (NDCG@10 cao nhất)</option>
                         <option value="cluster">Cluster-Aware MF</option>
+                        <option value="cluster_bias_mf">ClusterBias MF</option>
                         <option value="mf">Global MF</option>
                         <option value="itemcf">Item-CF</option>
-                        <option value="ncf">NCF</option>
+                        <option value="ncf">NCF (PyTorch)</option>
+                        <option value="most_popular">MostPop</option>
                         <option value="baseline">Baseline</option>
                       </select>
                     </div>
@@ -1675,7 +2004,7 @@ export default function Home() {
                         name="topK"
                         type="number"
                         min={1}
-                        max={20}
+                        max={50}
                         value={topK}
                         onChange={(e) => setTopK(Number(e.target.value))}
                         className={`${inputClass} font-mono tabular-nums`}
@@ -1738,15 +2067,71 @@ export default function Home() {
                   </div>
                 )}
 
+                {sampleHistory && sampleHistory.top_movies.length > 0 && (
+                  <div className="bg-[var(--surface)] p-4 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
+                          Lịch sử đánh giá cao của người dùng <span className="font-mono">#{sampleHistory.user_id}</span>
+                        </h2>
+                        <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
+                          Đã đánh giá <span className="font-mono tabular-nums">{sampleHistory.total_rated}</span> phim (
+                          <span className="font-mono tabular-nums">{sampleHistory.liked_count}</span> phim từ 4 sao trở lên)
+                          {sampleHistory.top_genres.length > 0
+                            ? ` · Thể loại nổi bật: ${sampleHistory.top_genres.join(", ")}`
+                            : ""}
+                        </p>
+                      </div>
+                      {sampleExcludedCount > 0 && (
+                        <span className="text-[11px] px-2 py-1 rounded-[6px] bg-[var(--raised)] text-[var(--text-secondary)] border border-[var(--border)] shrink-0">
+                          Đã loại {sampleExcludedCount} phim đã xem khỏi gợi ý
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      {sampleHistory.top_movies.map((m) => {
+                        const parsed = parseMovieTitle(m.title);
+                        return (
+                          <div
+                            key={m.movie_id}
+                            className="px-2.5 py-2 rounded-[8px] border border-[var(--border)] bg-[var(--bg)] flex flex-col justify-between gap-1"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-[12px] font-medium text-[var(--text-primary)] line-clamp-1">
+                                {parsed.cleanTitle}
+                                {parsed.year ? (
+                                  <span className="font-mono text-[11px] font-normal text-[var(--text-muted)] ml-1">
+                                    {parsed.year}
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span
+                                className="inline-flex items-center gap-0.5 font-mono tabular-nums text-[11px] font-medium shrink-0"
+                                style={{ color: getRatingColor(m.rating, isDark) }}
+                              >
+                                <StarIcon />
+                                {m.rating.toFixed(0)}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-[var(--text-muted)] truncate">
+                              {splitGenres(m.genres).slice(0, 3).join(", ")}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {sampleRecs.length > 0 && (
                   <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="flex items-baseline gap-2.5">
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
                         <h2 className="text-[15px] font-medium text-[var(--text-primary)]">
-                          Danh sách đề xuất · {sampleRecs.length} phim
+                          Danh sách đề xuất MovieLens · {sampleRecs.length} phim
                         </h2>
                         <span className="font-mono text-[12px] text-[var(--text-muted)]">
-                          {MODEL_DISPLAY_NAMES[selectedModel] || selectedModel}
+                          {MODEL_DISPLAY_NAMES[sampleRecModel] || sampleRecModel}
                         </span>
                       </div>
                       <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)] flex-wrap">
@@ -1796,6 +2181,11 @@ export default function Home() {
                                 <div className="flex items-start justify-between gap-2">
                                   <span className="text-[14px] font-medium text-[var(--text-primary)] leading-snug line-clamp-2">
                                     {parsed.cleanTitle}
+                                    {parsed.year && (
+                                      <span className="font-mono text-[12px] font-normal text-[var(--text-muted)] ml-1.5">
+                                        {parsed.year}
+                                      </span>
+                                    )}
                                   </span>
                                   {item.predicted_rating !== undefined && (
                                     <span
@@ -1830,7 +2220,7 @@ export default function Home() {
                                     : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
                                 }`}
                               >
-                                {formatReasonText(item.reason) || `Mô hình ${MODEL_DISPLAY_NAMES[selectedModel] || selectedModel}`}
+                                {formatReasonText(item.reason) || `Mô hình ${MODEL_DISPLAY_NAMES[sampleRecModel] || sampleRecModel}`}
                               </div>
                             </div>
                           </div>
@@ -1838,11 +2228,17 @@ export default function Home() {
                       })}
                     </div>
 
-                    {sampleRecs.length < 50 && (
+                    {sampleRecs.length < 50 && sampleRecs.length >= sampleRequestedK && (
                       <div className="pt-2 flex justify-center">
                         <button
                           type="button"
-                          onClick={() => handleInspectSampleUser(sampleUserId, Math.min(50, sampleRecs.length + 10), true)}
+                          onClick={() =>
+                            handleInspectSampleUser(
+                              inspectedUserId ?? sampleUserId,
+                              Math.min(50, sampleRecs.length + 10),
+                              true
+                            )
+                          }
                           disabled={loadingMoreSample}
                           className={secondaryBtnClass}
                         >
@@ -1854,6 +2250,306 @@ export default function Home() {
                 )}
               </div>
             )}
+
+            {/* KHỐI PHIM HIỆN ĐẠI, PHIM VIỆT & PHIM CHIẾU RẠP (TMDB CONTENT-BASED OFFLINE) */}
+            <div className="bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-[15px] font-medium text-[var(--text-primary)]">
+                      Phim hiện đại, phim Việt và phim chiếu rạp (TMDB Content-Based)
+                    </h2>
+                    {newReleasesData?.personalized ? (
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] text-[12px] font-medium bg-[var(--positive-soft)] text-[var(--positive)] border border-[var(--positive)]/30">
+                        {newReleasesPersonalMode === "user" && inspectedUserId !== null
+                          ? `Cá nhân hóa theo hồ sơ #${inspectedUserId}`
+                          : `Cá nhân hóa theo ${newReleasesData.n_favorites_used || submittedFavIds.length} phim đã chọn`}
+                      </span>
+                    ) : newReleasesClusterId !== null ? (
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] text-[12px] font-medium bg-[var(--raised)] text-[var(--text-primary)] border border-[var(--border)]">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: CLUSTER_COLORS[newReleasesClusterId] || accentColor }}
+                        />
+                        Cụm #{newReleasesClusterId}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-[6px] text-[12px] bg-[var(--raised)] text-[var(--text-secondary)] border border-[var(--border)]">
+                        Hồ sơ toàn cục
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[13px] text-[var(--text-muted)] mt-1">
+                    {newReleasesData?.personalized
+                      ? "Xếp hạng toàn bộ danh mục TMDB theo gu cá nhân kết hợp tâm cụm (thể loại IDF, ngôn ngữ gốc, nội dung TF-IDF, điểm TMDB chuẩn hóa Bayesian và luật thể loại)."
+                      : "Xếp hạng phim Việt và phim chiếu rạp theo độ tương đồng cosine với tâm cụm thể loại kết hợp điểm TMDB chuẩn hóa Bayesian."}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {(
+                    [
+                      { key: "all", label: "Tất cả" },
+                      { key: "now_showing", label: "Đang chiếu" },
+                      { key: "coming_soon", label: "Sắp chiếu" },
+                      { key: "vn", label: "Phim Việt" },
+                    ] as const
+                  ).map((cat) => (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => setNewReleasesCategory(cat.key)}
+                      className={`h-8 px-3 rounded-[6px] text-[12px] font-medium border transition-colors duration-150 whitespace-nowrap ${
+                        newReleasesCategory === cat.key
+                          ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/40"
+                          : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12px]">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[var(--text-muted)] mr-1">Chế độ lọc:</span>
+                  {submittedFavIds.length > 0 && recommendMode === "coldstart" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewReleasesPersonalMode("personal");
+                        if (coldStartResult) {
+                          setNewReleasesClusterId(coldStartResult.predicted_cluster);
+                        }
+                      }}
+                      className={`h-7 px-2.5 rounded-[6px] border transition-colors duration-150 ${
+                        newReleasesPersonalMode === "personal"
+                          ? "bg-[var(--positive-soft)] text-[var(--positive)] border-[var(--positive)]/40 font-medium"
+                          : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
+                      }`}
+                    >
+                      Theo gu đã chọn
+                    </button>
+                  )}
+                  {inspectedUserId !== null && recommendMode === "sample" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewReleasesPersonalMode("user");
+                        if (sampleCluster) {
+                          setNewReleasesClusterId(sampleCluster.cluster);
+                        }
+                      }}
+                      className={`h-7 px-2.5 rounded-[6px] border transition-colors duration-150 ${
+                        newReleasesPersonalMode === "user"
+                          ? "bg-[var(--positive-soft)] text-[var(--positive)] border-[var(--positive)]/40 font-medium"
+                          : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
+                      }`}
+                    >
+                      Theo hồ sơ #{inspectedUserId}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewReleasesPersonalMode("cluster");
+                      setNewReleasesClusterId(null);
+                    }}
+                    className={`h-7 px-2.5 rounded-[6px] border transition-colors duration-150 ${
+                      newReleasesPersonalMode === "cluster" && newReleasesClusterId === null
+                        ? "bg-[var(--raised)] text-[var(--text-primary)] border-[var(--border-strong)] font-medium"
+                        : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
+                    }`}
+                  >
+                    Toàn bộ
+                  </button>
+                  {[0, 1, 2, 3, 4].map((cid) => (
+                    <button
+                      key={cid}
+                      type="button"
+                      onClick={() => {
+                        setNewReleasesPersonalMode("cluster");
+                        setNewReleasesClusterId(cid);
+                      }}
+                      className={`h-7 px-2.5 rounded-[6px] border transition-colors duration-150 inline-flex items-center gap-1.5 ${
+                        newReleasesPersonalMode === "cluster" && newReleasesClusterId === cid
+                          ? "bg-[var(--raised)] text-[var(--text-primary)] border-[var(--border-strong)] font-medium"
+                          : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: CLUSTER_COLORS[cid] || accentColor }}
+                      />
+                      Cụm #{cid}
+                    </button>
+                  ))}
+                </div>
+                {newReleasesData && (
+                  <span className="text-[var(--text-muted)] font-mono tabular-nums">
+                    {newReleasesData.recommendations.length} / {formatNumber(newReleasesData.total_candidates)} phim
+                    {newReleasesData.fetched_at
+                      ? ` · Cập nhật ${newReleasesData.fetched_at.slice(8, 10)}/${newReleasesData.fetched_at.slice(5, 7)}/${newReleasesData.fetched_at.slice(0, 4)}`
+                      : ""}
+                  </span>
+                )}
+              </div>
+
+              {loadingNewReleases ? (
+                <div className="text-center py-8 text-[13px] text-[var(--text-muted)]">
+                  Đang tải danh sách phim hiện đại và phim chiếu rạp...
+                </div>
+              ) : newReleasesData && newReleasesData.recommendations.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {newReleasesData.recommendations.map((item, idx) => {
+                      const parsed = parseMovieTitle(item.title);
+                      const releaseYear = parsed.year || (item.release_date ? item.release_date.slice(0, 4) : "");
+                      const cosinePct = Math.round(item.cosine_score * 100);
+                      const displaySubTitle = (item.english_title || item.original_title || "").trim();
+                      const showOriginal =
+                        Boolean(displaySubTitle) &&
+                        displaySubTitle.toLowerCase() !== parsed.cleanTitle.trim().toLowerCase();
+                      const isRuleReason = Boolean(
+                        item.reason && (item.reason.includes("Luật thể loại") || item.reason.includes("Luật kết hợp"))
+                      );
+                      return (
+                        <div
+                          key={item.movie_id}
+                          className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)] transition-colors duration-150 flex gap-3"
+                        >
+                          <MoviePoster
+                            title={item.title}
+                            genres={item.genres}
+                            rank={idx + 1}
+                            posterUrl={item.poster_url}
+                          />
+                          <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="text-[14px] font-medium text-[var(--text-primary)] leading-snug line-clamp-2">
+                                    {parsed.cleanTitle}
+                                    {releaseYear && (
+                                      <span className="font-mono text-[12px] font-normal text-[var(--text-muted)] ml-1.5">
+                                        {releaseYear}
+                                      </span>
+                                    )}
+                                  </span>
+                                  {showOriginal && (
+                                    <span className="block text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                                      ({displaySubTitle})
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-col items-end gap-1 shrink-0">
+                                  {item.release_tag && (
+                                    <span
+                                      className={`px-2 py-0.5 text-[11px] rounded-[4px] font-medium whitespace-nowrap ${
+                                        item.release_tag === "Đang chiếu"
+                                          ? "bg-[var(--positive-soft)] text-[var(--positive)]"
+                                          : "bg-[var(--accent-soft)] text-[var(--accent)]"
+                                      }`}
+                                    >
+                                      {item.release_tag}
+                                    </span>
+                                  )}
+                                  {item.vote_count > 0 && (
+                                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[12px] font-medium text-[var(--text-secondary)]">
+                                      <StarIcon />
+                                      {item.vote_average.toFixed(1)} / 10
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {item.is_vietnamese && (
+                                  <span className="px-1.5 py-0.5 text-[11px] rounded-[4px] bg-[var(--accent-soft)] text-[var(--accent)] font-medium">
+                                    Phim Việt
+                                  </span>
+                                )}
+                                {splitGenres(item.genres).map((g) => (
+                                  <span
+                                    key={g}
+                                    className="px-1.5 py-0.5 text-[11px] rounded-[4px] bg-[var(--raised)] text-[var(--text-secondary)] border border-[var(--border)]"
+                                  >
+                                    {g}
+                                  </span>
+                                ))}
+                              </div>
+
+                              <div className="flex items-center gap-2 mt-2">
+                                <div className="flex-1 h-1.5 bg-[var(--raised)] rounded-[2px] overflow-hidden">
+                                  <div
+                                    className="h-full"
+                                    style={{
+                                      width: `${Math.min(100, Math.max(0, cosinePct))}%`,
+                                      backgroundColor:
+                                        newReleasesClusterId !== null
+                                          ? CLUSTER_COLORS[newReleasesClusterId] || accentColor
+                                          : accentColor,
+                                    }}
+                                  />
+                                </div>
+                                <span className="font-mono tabular-nums text-[11px] text-[var(--text-muted)] shrink-0">
+                                  Khớp {cosinePct}%
+                                </span>
+                              </div>
+                            </div>
+
+                            <div
+                              className={`text-[12px] px-2.5 py-1.5 rounded-[6px] border-l-2 leading-snug ${
+                                isRuleReason
+                                  ? "border-[var(--positive)] bg-[var(--positive-soft)] text-[var(--text-primary)]"
+                                  : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                              }`}
+                            >
+                              {formatReasonText(item.reason)}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {newReleasesK < 50 && newReleasesData.recommendations.length < newReleasesData.total_candidates && (
+                    <div className="pt-2 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleFetchNewReleases(
+                            newReleasesClusterId,
+                            newReleasesCategory,
+                            Math.min(50, newReleasesK + 10),
+                            true
+                          )
+                        }
+                        disabled={loadingMoreNewReleases}
+                        className={secondaryBtnClass}
+                      >
+                        {loadingMoreNewReleases ? "Đang tải thêm 10 phim..." : "Xem thêm 10 phim"}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="pt-3 border-t border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                    <span>{newReleasesData.tmdb_attribution}</span>
+                    {newReleasesData.fetched_at && (
+                      <span className="font-mono">
+                        Bản chụp offline: {newReleasesData.fetched_at.slice(8, 10)}/{newReleasesData.fetched_at.slice(5, 7)}/
+                        {newReleasesData.fetched_at.slice(0, 4)}
+                      </span>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="text-center py-8 text-[13px] text-[var(--text-muted)]">
+                  Không có phim phù hợp với bộ lọc hiện tại.
+                </div>
+              )}
+            </div>
           </div>
         )}
 

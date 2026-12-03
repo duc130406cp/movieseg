@@ -1,15 +1,19 @@
+import difflib
 import json
 import logging
 import math
 from pathlib import Path
+import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
+import unicodedata
 import joblib
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 from src.ncf import NCFRecommender
 from src.preprocessing import get_unique_genres
@@ -17,6 +21,77 @@ from src.preprocessing import get_unique_genres
 TMDB_ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB."
 RELEASE_STATUS_PRIORITY = {"now_showing": 0, "coming_soon": 1, "catalog": 2}
 RELEASE_STATUS_TAGS = {"now_showing": "Đang chiếu", "coming_soon": "Sắp chiếu"}
+LANGUAGE_DISPLAY_NAMES = {
+    "vi": "Việt",
+    "ja": "Nhật",
+    "ko": "Hàn",
+    "en": "Anh",
+    "zh": "Hoa",
+    "cn": "Hoa",
+    "th": "Thái",
+    "fr": "Pháp",
+    "es": "Tây Ban Nha",
+    "id": "Indonesia",
+}
+_YEAR_SUFFIX_RE = re.compile(r"\s*\(\d{4}\)\s*$")
+_SEARCH_PUNCT_RE = re.compile(r"[^\w\s]+")
+_MULTI_SPACE_RE = re.compile(r"\s+")
+
+
+def _normalize_search_text(text: str) -> str:
+    s = (text or "").strip().lower().replace("đ", "d").replace("'", "").replace("\u2019", "")
+    decomposed = unicodedata.normalize("NFKD", s)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    cleaned = _SEARCH_PUNCT_RE.sub(" ", stripped).replace("_", " ")
+    return _MULTI_SPACE_RE.sub(" ", cleaned).strip()
+
+
+def _strip_year_and_article(title: str) -> Tuple[str, str]:
+    """Return (base_without_year, article_front_variant) for MovieLens/TMDB titles."""
+    base = _YEAR_SUFFIX_RE.sub("", (title or "").strip()).strip()
+    alt = base
+    for article in (", The", ", A", ", An"):
+        if base.endswith(article):
+            art_word = article[2:]
+            alt = f"{art_word} {base[: -len(article)].strip()}"
+            break
+    return base, alt
+
+
+def _fuzzy_pair_ratio(q_norm: str, cand: str, threshold: float = 0.72) -> float:
+    len_q = len(q_norm)
+    len_c = len(cand)
+    if len_q == 0 or len_c == 0:
+        return 0.0
+    # Upper bound on SequenceMatcher.ratio(): 2 * min(a, b) / (a + b)
+    if (2.0 * min(len_q, len_c)) / (len_q + len_c) < threshold:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, q_norm, cand)
+    if sm.quick_ratio() < threshold:
+        return 0.0
+    return sm.ratio()
+
+
+def _fuzzy_title_score(q_norm: str, candidate_norm: str, threshold: float = 0.72) -> float:
+    if not q_norm or not candidate_norm:
+        return 0.0
+    best = _fuzzy_pair_ratio(q_norm, candidate_norm, threshold)
+    tokens = candidate_norm.split()
+    q_words = q_norm.split()
+    n_q_words = len(q_words)
+    if n_q_words == 1:
+        for token in tokens:
+            if len(token) >= 3:
+                r = _fuzzy_pair_ratio(q_norm, token, threshold)
+                if r > best:
+                    best = r
+    elif len(tokens) >= n_q_words:
+        for i in range(len(tokens) - n_q_words + 1):
+            window = " ".join(tokens[i : i + n_q_words])
+            r = _fuzzy_pair_ratio(q_norm, window, threshold)
+            if r > best:
+                best = r
+    return best
 
 logger = logging.getLogger("api")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -100,6 +175,11 @@ def load_artifacts():
         artifacts["cluster_rules_df"] = pd.read_parquet(MODELS_DIR / "cluster_rules.parquet")
     else:
         artifacts["cluster_rules_df"] = pd.DataFrame()
+
+    if (MODELS_DIR / "genre_rules.parquet").exists():
+        artifacts["genre_rules_df"] = pd.read_parquet(MODELS_DIR / "genre_rules.parquet")
+    else:
+        artifacts["genre_rules_df"] = pd.DataFrame()
 
     if (MODELS_DIR / "cluster_pca_sample.parquet").exists():
         artifacts["pca_sample_df"] = pd.read_parquet(MODELS_DIR / "cluster_pca_sample.parquet")
@@ -241,49 +321,312 @@ def _cluster_top_genres_short(cluster_id: Optional[int]) -> str:
     return ", ".join(parts[:3])
 
 
+_runtime_caches: Dict[str, Any] = {}
+
+
+def _get_user_history(user_id: int) -> Dict[int, float]:
+    """Return {movie_id: rating} for a known MovieLens user from loaded artifacts."""
+    itemcf = artifacts.get("itemcf_model")
+    user_ratings = getattr(itemcf, "user_ratings", None)
+    if isinstance(user_ratings, dict):
+        raw = user_ratings.get(int(user_id))
+        if isinstance(raw, dict):
+            return {int(mid): float(r) for mid, r in raw.items()}
+    return {}
+
+
+def _safe_predict_one(
+    model: Any,
+    fallback_model: Any,
+    user_id: int,
+    movie_id: int,
+    default: float = 3.5,
+) -> float:
+    for candidate in (model, fallback_model):
+        if candidate is not None and hasattr(candidate, "predict_one"):
+            try:
+                val = float(candidate.predict_one(user_id, movie_id))
+                if not math.isnan(val) and not math.isinf(val):
+                    return val
+            except Exception:
+                continue
+    return float(default)
+
+
+def _smoothed_popularity_rating(
+    movie_id: int,
+    model: Any,
+    fallback_model: Any,
+    like_count: int = 0,
+    prior_weight: float = 15.0,
+) -> float:
+    """Return a Bayesian-damped rating estimate so 1-rating movies do not score 5.0."""
+    baseline = artifacts.get("baseline_model")
+    if baseline is not None and hasattr(baseline, "item_bias") and hasattr(baseline, "predict_one"):
+        item_bias = getattr(baseline, "item_bias", {})
+        if isinstance(item_bias, dict) and movie_id in item_bias:
+            return max(1.0, min(5.0, _safe_predict_one(baseline, fallback_model, -1, movie_id, default=3.5)))
+    global_mean = float(getattr(model, "global_mean", 3.5) or 3.5)
+    raw = _safe_predict_one(model, fallback_model, -1, movie_id, default=global_mean)
+    if like_count > 0:
+        damped = (raw * like_count + global_mean * prior_weight) / (like_count + prior_weight)
+        return max(1.0, min(5.0, float(damped)))
+    return max(1.0, min(5.0, float(global_mean)))
+
+
+def _get_ml_search_index() -> List[Dict[str, Any]]:
+    movies_df: Optional[pd.DataFrame] = artifacts.get("movies_df")
+    if movies_df is None or movies_df.empty:
+        return []
+    mp = artifacts.get("most_popular_model")
+    posters = artifacts.get("movie_posters", {})
+    key = (id(movies_df), len(movies_df), id(mp), id(posters))
+    cached = _runtime_caches.get("ml_search")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    pop_map = getattr(mp, "popularity", None)
+    if not isinstance(pop_map, dict):
+        pop_map = {}
+
+    entries: List[Dict[str, Any]] = []
+    for mid_val, title_val, genres_val in zip(
+        movies_df["movie_id"].tolist(),
+        movies_df["title"].tolist(),
+        movies_df["genres"].tolist(),
+    ):
+        mid = int(mid_val)
+        title_str = str(title_val or "")
+        genres_str = str(genres_val or "")
+        base_title, alt_title = _strip_year_and_article(title_str)
+        t_low = title_str.lower()
+        t_norm = _normalize_search_text(title_str)
+        base_norm = _normalize_search_text(base_title)
+        alt_norm = _normalize_search_text(alt_title)
+        like_cnt = int(pop_map.get(mid, 0))
+        entry: Dict[str, Any] = {
+            "movie_id": mid,
+            "title": title_str,
+            "genres": genres_str,
+            "genres_low": genres_str.lower(),
+            "t_low": t_low,
+            "t_norm": t_norm,
+            "base_norm": base_norm,
+            "alt_norm": alt_norm,
+            "pop_score": math.log1p(max(0, like_cnt)),
+            "poster_url": posters.get(str(mid)),
+        }
+        entries.append(entry)
+
+    _runtime_caches["ml_search"] = (key, entries)
+    return entries
+
+
+def _get_tmdb_search_index() -> List[Dict[str, Any]]:
+    vn_movies: List[Dict[str, Any]] = artifacts.get("vn_movies", [])
+    if not vn_movies:
+        return []
+    key = (id(vn_movies), len(vn_movies))
+    cached = _runtime_caches.get("tmdb_search")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    entries: List[Dict[str, Any]] = []
+    for m in vn_movies:
+        title = str(m.get("title") or "")
+        orig_title = str(m.get("original_title") or "")
+        en_title = str(m.get("english_title") or orig_title or "")
+        base_title, alt_title = _strip_year_and_article(title)
+        genres_list = _genres_to_list(m.get("genres"))
+        genres_pipe = "|".join(genres_list)
+        mid = int(m.get("movie_id", 1_000_000 + int(m.get("tmdb_id", 0))))
+        tmdb_id = int(m.get("tmdb_id", mid))
+        status = str(m.get("release_status") or "catalog")
+        popularity = float(m.get("popularity") or 0.0)
+        vote_cnt = max(0, int(m.get("vote_count") or 0))
+        # Comparable log-scale prominence to MovieLens log1p(like_count) in [0, ~8]
+        pop_score = 0.55 * math.log1p(max(0.0, popularity)) + 0.45 * math.log1p(vote_cnt)
+        entries.append(
+            {
+                "movie_id": mid,
+                "tmdb_id": tmdb_id,
+                "title": title,
+                "original_title": orig_title,
+                "english_title": en_title,
+                "genres": genres_pipe,
+                "genres_low": genres_pipe.lower(),
+                "t_low": title.lower(),
+                "o_low": orig_title.lower(),
+                "e_low": en_title.lower(),
+                "t_norm": _normalize_search_text(title),
+                "base_norm": _normalize_search_text(base_title),
+                "alt_norm": _normalize_search_text(alt_title),
+                "o_norm": _normalize_search_text(orig_title),
+                "e_norm": _normalize_search_text(en_title),
+                "release_status": status,
+                "release_tag": _release_tag(status),
+                "is_vietnamese": bool(m.get("is_vietnamese", False)),
+                "vote_average": round(float(m.get("vote_average") or 0.0), 2),
+                "popularity": popularity,
+                "pop_score": pop_score,
+                "poster_url": str(m["poster_url"]) if m.get("poster_url") else None,
+            }
+        )
+
+    _runtime_caches["tmdb_search"] = (key, entries)
+    return entries
+
+
+def _get_rule_index() -> Tuple[Dict[int, List[Dict[str, Any]]], Dict[Tuple[int, int], List[Dict[str, Any]]]]:
+    global_df: pd.DataFrame = artifacts.get("rules_df", pd.DataFrame())
+    cluster_df: pd.DataFrame = artifacts.get("cluster_rules_df", pd.DataFrame())
+    key = (id(global_df), len(global_df), id(cluster_df), len(cluster_df))
+    cached = _runtime_caches.get("rule_index")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    global_by_con: Dict[int, List[Dict[str, Any]]] = {}
+    cluster_by_con: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
+
+    if not global_df.empty:
+        for row in global_df.to_dict(orient="records"):
+            ant_ids = [int(x) for x in row["antecedents"]]
+            con_ids = [int(x) for x in row["consequents"]]
+            rec = {
+                "ant_ids": ant_ids,
+                "ant_set": frozenset(ant_ids),
+                "lift": float(row["lift"]),
+                "confidence": float(row["confidence"]),
+                "scope": "global",
+            }
+            for cid_mid in con_ids:
+                global_by_con.setdefault(cid_mid, []).append(rec)
+        for rules_list in global_by_con.values():
+            rules_list.sort(key=lambda r: (-r["lift"], -r["confidence"]))
+
+    if not cluster_df.empty and "cluster_id" in cluster_df.columns:
+        for row in cluster_df.to_dict(orient="records"):
+            if pd.isna(row.get("cluster_id")):
+                continue
+            c_id = int(row["cluster_id"])
+            ant_ids = [int(x) for x in row["antecedents"]]
+            con_ids = [int(x) for x in row["consequents"]]
+            rec = {
+                "ant_ids": ant_ids,
+                "ant_set": frozenset(ant_ids),
+                "lift": float(row["lift"]),
+                "confidence": float(row["confidence"]),
+                "scope": "cluster",
+            }
+            for cid_mid in con_ids:
+                cluster_by_con.setdefault((c_id, cid_mid), []).append(rec)
+        for rules_list in cluster_by_con.values():
+            rules_list.sort(key=lambda r: (-r["lift"], -r["confidence"]))
+
+    result = (global_by_con, cluster_by_con)
+    _runtime_caches["rule_index"] = (key, result)
+    return result
+
+
+def _get_genre_rules_list() -> List[Dict[str, Any]]:
+    df: pd.DataFrame = artifacts.get("genre_rules_df", pd.DataFrame())
+    if df is None or df.empty:
+        return []
+    key = (id(df), len(df))
+    cached = _runtime_caches.get("genre_rules")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    records: List[Dict[str, Any]] = []
+    for row in df.to_dict(orient="records"):
+        ants = [str(g) for g in row["antecedents"]]
+        cons = [str(g) for g in row["consequents"]]
+        records.append(
+            {
+                "antecedents": ants,
+                "ant_set": frozenset(ants),
+                "consequents": cons,
+                "con_set": frozenset(cons),
+                "support": round(float(row["support"]), 4),
+                "confidence": round(float(row["confidence"]), 4),
+                "lift": round(float(row["lift"]), 2),
+            }
+        )
+    records.sort(key=lambda r: (-r["lift"], -r["confidence"]))
+    _runtime_caches["genre_rules"] = (key, records)
+    return records
+
+
+def _find_matching_genre_rule(
+    item_genres: List[str],
+    favorite_genres: Set[str],
+) -> Optional[Dict[str, Any]]:
+    """Return highest-lift genre rule where antecedent is in user's selected genres and consequent is in item's genres."""
+    if not favorite_genres or not item_genres:
+        return None
+    item_set = set(item_genres)
+    rules = _get_genre_rules_list()
+    best_novel: Optional[Dict[str, Any]] = None
+    best_any: Optional[Dict[str, Any]] = None
+    for r in rules:
+        if r["ant_set"] <= favorite_genres and r["con_set"] <= item_set:
+            if best_any is None:
+                best_any = r
+            if not (r["con_set"] <= favorite_genres):
+                best_novel = r
+                break
+    chosen = best_novel or best_any
+    if chosen is None:
+        return None
+    return {
+        "antecedents": chosen["antecedents"],
+        "consequents": chosen["consequents"],
+        "lift": chosen["lift"],
+        "confidence": chosen["confidence"],
+        "support": chosen["support"],
+    }
+
+
 def _find_matching_rule(
     movie_id: int,
     cluster_id: Optional[int] = None,
-    favorite_ids: Optional[set] = None,
+    favorite_ids: Optional[Set[int]] = None,
 ) -> Optional[Dict[str, Any]]:
-    candidates: List[pd.DataFrame] = []
-    cluster_rules_df: pd.DataFrame = artifacts.get("cluster_rules_df", pd.DataFrame())
-    if cluster_id is not None and not cluster_rules_df.empty and "cluster_id" in cluster_rules_df.columns:
-        c_df = cluster_rules_df[cluster_rules_df["cluster_id"] == cluster_id]
-        if not c_df.empty:
-            candidates.append(c_df)
-    global_rules_df: pd.DataFrame = artifacts.get("rules_df", pd.DataFrame())
-    if not global_rules_df.empty:
-        candidates.append(global_rules_df)
-
+    """Find a truthful association rule where ALL antecedents are in `favorite_ids`."""
+    if not favorite_ids:
+        return None
+    fav_set = {int(x) for x in favorite_ids}
+    global_by_con, cluster_by_con = _get_rule_index()
     movies_dict = artifacts.get("movies_dict", {})
-    for df in candidates:
-        matched = df[df["consequents"].apply(lambda items: movie_id in items)]
-        if matched.empty:
-            continue
-        if favorite_ids:
-            fav_matched = matched[
-                matched["antecedents"].apply(lambda items: bool(set(int(x) for x in items) & favorite_ids))
-            ]
-            if not fav_matched.empty:
-                matched = fav_matched
-        best = matched.sort_values(by=["lift", "confidence"], ascending=False).iloc[0]
-        ant_ids = [int(mid) for mid in best["antecedents"]]
-        ant_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in ant_ids]
-        return {
-            "antecedent_ids": ant_ids,
-            "antecedent_titles": ant_titles,
-            "lift": round(float(best["lift"]), 2),
-            "confidence": round(float(best["confidence"]), 2),
-            "scope": "cluster" if "cluster_id" in best and pd.notna(best["cluster_id"]) else "global",
-        }
+
+    candidate_lists: List[List[Dict[str, Any]]] = []
+    if cluster_id is not None:
+        c_rules = cluster_by_con.get((int(cluster_id), int(movie_id)))
+        if c_rules:
+            candidate_lists.append(c_rules)
+    g_rules = global_by_con.get(int(movie_id))
+    if g_rules:
+        candidate_lists.append(g_rules)
+
+    for rules_list in candidate_lists:
+        for rec in rules_list:
+            if rec["ant_set"] <= fav_set:
+                ant_ids = rec["ant_ids"]
+                ant_titles = [movies_dict.get(mid, {}).get("title", str(mid)) for mid in ant_ids]
+                return {
+                    "antecedent_ids": ant_ids,
+                    "antecedent_titles": ant_titles,
+                    "lift": round(float(rec["lift"]), 2),
+                    "confidence": round(float(rec["confidence"]), 2),
+                    "scope": rec["scope"],
+                }
     return None
 
 
 def _build_reason(
     movie_id: int,
     cluster_id: Optional[int] = None,
-    favorite_ids: Optional[set] = None,
+    favorite_ids: Optional[Set[int]] = None,
 ) -> tuple[str, Optional[Dict[str, Any]]]:
     rule = _find_matching_rule(movie_id, cluster_id=cluster_id, favorite_ids=favorite_ids)
     genres_short = _cluster_top_genres_short(cluster_id)
@@ -300,6 +643,218 @@ def _build_reason(
             return (f"Phù hợp Cụm #{cluster_id} ({genres_short})", None)
         return (f"Phù hợp đặc trưng sở thích của Cụm #{cluster_id}", None)
     return ("Dự đoán điểm số cá nhân hóa từ lịch sử đánh giá", None)
+
+
+def _get_ml_catalog_stats(movies_dict: Dict[int, Any], all_genres: List[str]) -> Dict[str, Any]:
+    mp = artifacts.get("most_popular_model")
+    bm = artifacts.get("baseline_model")
+    gm = artifacts.get("global_mf")
+    key = (id(movies_dict), len(movies_dict), tuple(all_genres), id(mp), id(bm), id(gm))
+    cached = _runtime_caches.get("ml_catalog_stats")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    n_catalog = max(1, len(movies_dict))
+    genre_pos = {g: idx for idx, g in enumerate(all_genres)}
+    df_counts = np.zeros(len(all_genres), dtype=float)
+    item_genres_map: Dict[int, List[str]] = {}
+    for mid_key, meta in movies_dict.items():
+        mid_int = int(mid_key)
+        g_list = _genres_to_list(meta.get("genres", ""))
+        item_genres_map[mid_int] = g_list
+        for g in g_list:
+            if g in genre_pos:
+                df_counts[genre_pos[g]] += 1.0
+    idf_vec = np.log((n_catalog + 1.0) / (df_counts + 1.0)) + 1.0
+
+    item_unit_vecs: Dict[int, np.ndarray] = {}
+    for mid_int, g_list in item_genres_map.items():
+        if not g_list:
+            continue
+        vec = np.zeros(len(all_genres), dtype=float)
+        for g in g_list:
+            if g in genre_pos:
+                vec[genre_pos[g]] = idf_vec[genre_pos[g]]
+        norm = float(np.linalg.norm(vec))
+        if norm > 0.0:
+            item_unit_vecs[mid_int] = vec / norm
+
+    pop_map = getattr(mp, "popularity", None)
+    if not isinstance(pop_map, dict):
+        pop_map = {}
+    max_like = max(pop_map.values()) if pop_map else 0
+    max_log_pop = math.log1p(max_like) if max_like > 0 else 1.0
+
+    rated_items: Set[int] = set()
+    if pop_map:
+        rated_items.update(int(mid) for mid, cnt in pop_map.items() if int(cnt) > 0)
+    bm_bias = getattr(bm, "item_bias", None)
+    if isinstance(bm_bias, dict):
+        rated_items.update(int(mid) for mid in bm_bias.keys())
+    gm_map = getattr(gm, "item_to_idx", None)
+    if isinstance(gm_map, dict):
+        rated_items.update(int(mid) for mid in gm_map.keys())
+
+    # Only apply rated-item filtering when the model catalog genuinely overlaps movies_dict
+    ml_keys = {int(k) for k in movies_dict.keys()}
+    active_rated_items = rated_items & ml_keys if (rated_items & ml_keys) else ml_keys
+
+    stats = {
+        "genre_pos": genre_pos,
+        "idf_vec": idf_vec,
+        "item_genres_map": item_genres_map,
+        "item_unit_vecs": item_unit_vecs,
+        "pop_map": pop_map,
+        "max_log_pop": max_log_pop,
+        "active_rated_items": active_rated_items,
+    }
+    _runtime_caches["ml_catalog_stats"] = (key, stats)
+    return stats
+
+
+def _get_tmdb_content_index(vn_movies: List[Dict[str, Any]], all_genres: List[str]) -> Dict[str, Any]:
+    key = (id(vn_movies), len(vn_movies), tuple(all_genres))
+    cached = _runtime_caches.get("tmdb_content_index")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    n_items = len(vn_movies)
+    n_genres = len(all_genres)
+    genre_pos = {g: idx for idx, g in enumerate(all_genres)}
+    df_counts = np.zeros(n_genres, dtype=float)
+    ml_genres_rows: List[List[str]] = []
+    tmdb_genre_sets: List[Set[str]] = []
+    docs: List[str] = []
+    mid_to_row: Dict[int, int] = {}
+    max_pop = 0.0
+    max_votes = 0
+
+    for idx, m in enumerate(vn_movies):
+        mid = int(m.get("movie_id", 1_000_000 + int(m.get("tmdb_id", 0))))
+        mid_to_row[mid] = idx
+        g_list = _genres_to_list(m.get("genres"))
+        ml_genres_rows.append(g_list)
+        for g in g_list:
+            if g in genre_pos:
+                df_counts[genre_pos[g]] += 1.0
+        tg_set = {str(g).strip() for g in (m.get("tmdb_genres") or []) if str(g).strip()}
+        tmdb_genre_sets.append(tg_set)
+        pop = max(0.0, float(m.get("popularity") or 0.0))
+        vc = max(0, int(m.get("vote_count") or 0))
+        if pop > max_pop:
+            max_pop = pop
+        if vc > max_votes:
+            max_votes = vc
+
+        # Build clean text representation for content-based TF-IDF similarity
+        base_title, _ = _strip_year_and_article(str(m.get("title") or ""))
+        en_title = str(m.get("english_title") or "")
+        orig_title = str(m.get("original_title") or "")
+        overview = str(m.get("overview") or "")
+        tg_text = " ".join(sorted(tg_set))
+        docs.append(f"{base_title} {en_title} {orig_title} {tg_text} {overview}".strip())
+
+    idf_vec = np.log((max(1, n_items) + 1.0) / (df_counts + 1.0)) + 1.0
+    raw_genre_mat = np.zeros((n_items, n_genres), dtype=float)
+    idf_genre_mat = np.zeros((n_items, n_genres), dtype=float)
+    for idx, g_list in enumerate(ml_genres_rows):
+        for g in g_list:
+            if g in genre_pos:
+                pos = genre_pos[g]
+                raw_genre_mat[idx, pos] = 1.0
+                idf_genre_mat[idx, pos] = idf_vec[pos]
+    raw_norms = np.linalg.norm(raw_genre_mat, axis=1, keepdims=True)
+    raw_genre_unit = np.divide(raw_genre_mat, raw_norms, out=np.zeros_like(raw_genre_mat), where=raw_norms > 0)
+    idf_norms = np.linalg.norm(idf_genre_mat, axis=1, keepdims=True)
+    idf_genre_unit = np.divide(idf_genre_mat, idf_norms, out=np.zeros_like(idf_genre_mat), where=idf_norms > 0)
+
+    tfidf_matrix = None
+    if n_items >= 2 and any(docs):
+        try:
+            min_df = 2 if n_items >= 20 else 1
+            vectorizer = TfidfVectorizer(
+                max_features=3000,
+                ngram_range=(1, 2),
+                min_df=min_df,
+                sublinear_tf=True,
+                token_pattern=r"(?u)\b\w{2,}\b",
+            )
+            tfidf_matrix = vectorizer.fit_transform(docs)
+        except ValueError:
+            tfidf_matrix = None
+
+    index_data = {
+        "genre_pos": genre_pos,
+        "idf_vec": idf_vec,
+        "ml_genres_rows": ml_genres_rows,
+        "tmdb_genre_sets": tmdb_genre_sets,
+        "raw_genre_unit": raw_genre_unit,
+        "idf_genre_unit": idf_genre_unit,
+        "tfidf_matrix": tfidf_matrix,
+        "mid_to_row": mid_to_row,
+        "max_log_pop": math.log1p(max_pop) if max_pop > 0 else 1.0,
+        "max_log_votes": math.log1p(max_votes) if max_votes > 0 else 1.0,
+    }
+    _runtime_caches["tmdb_content_index"] = (key, index_data)
+    return index_data
+
+
+def _compute_latent_similarities(
+    mf_model: Any,
+    favorite_ml_ids: Set[int],
+    candidate_ids: List[int],
+    fallback_mf: Any = None,
+) -> Tuple[Dict[int, float], bool]:
+    """Compute cosine similarity in MF latent item space Q between favorites and candidates."""
+    if not favorite_ml_ids:
+        return {}, False
+    chosen = None
+    for m in (mf_model, fallback_mf):
+        Q = getattr(m, "Q", None)
+        item_to_idx = getattr(m, "item_to_idx", None)
+        if Q is not None and isinstance(item_to_idx, dict):
+            fav_indices = [item_to_idx[mid] for mid in favorite_ml_ids if mid in item_to_idx]
+            if fav_indices:
+                chosen = (np.asarray(Q, dtype=float), item_to_idx, fav_indices)
+                break
+    if chosen is None:
+        return {}, False
+
+    Q_arr, item_to_idx, fav_indices = chosen
+    fav_vecs = Q_arr[fav_indices]
+    fav_norms = np.linalg.norm(fav_vecs, axis=1, keepdims=True)
+    fav_unit = np.divide(fav_vecs, fav_norms, out=np.zeros_like(fav_vecs), where=fav_norms > 0)
+    user_q = fav_unit.mean(axis=0)
+    user_q_norm = float(np.linalg.norm(user_q))
+    if user_q_norm <= 0.0:
+        return {}, False
+    user_q = user_q / user_q_norm
+
+    sims: Dict[int, float] = {}
+    valid_cands = [(mid, item_to_idx[mid]) for mid in candidate_ids if mid in item_to_idx]
+    if valid_cands:
+        cand_indices = [idx for _, idx in valid_cands]
+        cand_vecs = Q_arr[cand_indices]
+        cand_norms = np.linalg.norm(cand_vecs, axis=1)
+        dots = cand_vecs @ user_q
+        for (mid, _), dot_val, c_norm in zip(valid_cands, dots, cand_norms):
+            if c_norm > 0.0:
+                cos_val = float(dot_val / c_norm)
+                sims[mid] = max(0.0, min(1.0, cos_val))
+    return sims, True
+
+
+def _tmdb_bayesian_quality(vote_avg: float, vote_cnt: int, release_status: str) -> float:
+    """Vote-count-aware Bayesian TMDB quality in [0, 1] without zero-vote or low-rating inflation."""
+    if vote_cnt > 0 and vote_avg > 0.0:
+        prior_m = 20.0
+        # Avoid pulling low-rated low-vote titles (e.g. 3.6/10 with 4 votes) up to 6.0+
+        prior_c = min(5.6, vote_avg + 0.8) if vote_avg < 5.6 else 5.6
+        score = ((vote_avg * vote_cnt) + (prior_c * prior_m)) / (vote_cnt + prior_m) / 10.0
+        return max(0.0, min(1.0, float(score)))
+    if release_status == "coming_soon":
+        return 0.50
+    return 0.42
 
 
 class ColdStartRequest(BaseModel):
@@ -353,91 +908,157 @@ def get_movies(
         raise HTTPException(status_code=503, detail="Movies metadata not loaded")
 
     q_clean = q.strip().lower() if q and q.strip() else None
+    q_norm = _normalize_search_text(q_clean) if q_clean else None
     genre_clean = genre.strip().lower() if genre and genre.strip() else None
 
-    ml_results: List[Dict[str, Any]] = []
-    if source in ("all", "movielens"):
-        filtered = movies_df
-        if q_clean:
-            title_lower = filtered["title"].str.lower().fillna("")
-            filtered = filtered[title_lower.str.contains(q_clean, regex=False)]
-            if not filtered.empty:
-                tl = filtered["title"].str.lower().fillna("")
-                rank_key = np.where(
-                    tl.str.startswith(q_clean),
-                    0,
-                    np.where(tl.str.contains(f" {q_clean}", regex=False), 1, 2),
-                )
-                filtered = filtered.assign(_rank=rank_key).sort_values(
-                    by=["_rank", "movie_id"], kind="stable"
-                )
-        if genre_clean:
-            filtered = filtered[
-                filtered["genres"].str.lower().str.contains(genre_clean, regex=False, na=False)
-            ]
-        posters = artifacts.get("movie_posters", {})
-        for _, row in filtered.head(limit).iterrows():
-            mid = int(row["movie_id"])
-            item: Dict[str, Any] = {
-                "movie_id": mid,
-                "title": str(row["title"]),
-                "genres": str(row["genres"]),
-                "source": "movielens",
-            }
-            if str(mid) in posters:
-                item["poster_url"] = posters[str(mid)]
-            ml_results.append(item)
+    def _ml_to_item(e: Dict[str, Any]) -> Dict[str, Any]:
+        item: Dict[str, Any] = {
+            "movie_id": e["movie_id"],
+            "title": e["title"],
+            "genres": e["genres"],
+            "source": "movielens",
+        }
+        if e.get("poster_url"):
+            item["poster_url"] = e["poster_url"]
+        return item
 
-    tmdb_scored: List[tuple] = []
-    if source in ("all", "tmdb"):
-        vn_movies: List[Dict[str, Any]] = artifacts.get("vn_movies", [])
-        for m in vn_movies:
-            title = str(m.get("title") or "")
-            orig_title = str(m.get("original_title") or "")
-            t_low = title.lower()
-            o_low = orig_title.lower()
-            if q_clean and q_clean not in t_low and q_clean not in o_low:
+    def _tmdb_to_item(e: Dict[str, Any]) -> Dict[str, Any]:
+        item: Dict[str, Any] = {
+            "movie_id": e["movie_id"],
+            "tmdb_id": e["tmdb_id"],
+            "title": e["title"],
+            "original_title": e["original_title"],
+            "english_title": e["english_title"],
+            "genres": e["genres"],
+            "source": "tmdb",
+            "release_status": e["release_status"],
+            "release_tag": e["release_tag"],
+            "is_vietnamese": e["is_vietnamese"],
+            "vote_average": e["vote_average"],
+        }
+        if e.get("poster_url"):
+            item["poster_url"] = e["poster_url"]
+        return item
+
+    ml_index = _get_ml_search_index() if source in ("all", "movielens") else []
+    tmdb_index = _get_tmdb_search_index() if source in ("all", "tmdb") else []
+
+    if q_clean:
+        unified_matches: List[Tuple[float, float, int, Dict[str, Any]]] = []
+        word_q = f" {q_norm}" if q_norm else ""
+
+        for e in ml_index:
+            if genre_clean and genre_clean not in e["genres_low"]:
                 continue
-            genres_list = _genres_to_list(m.get("genres"))
-            genres_pipe = "|".join(genres_list)
-            if genre_clean and genre_clean not in genres_pipe.lower():
-                continue
-            mid = int(m.get("movie_id", 1_000_000 + int(m.get("tmdb_id", 0))))
-            status = str(m.get("release_status") or "catalog")
-            if q_clean:
-                if t_low.startswith(q_clean) or o_low.startswith(q_clean):
-                    match_rank = 0
-                elif f" {q_clean}" in t_low or f" {q_clean}" in o_low:
-                    match_rank = 1
+            t_norm = e["t_norm"]
+            base_norm = e["base_norm"]
+            alt_norm = e["alt_norm"]
+            matched_norm = bool(q_norm) and (q_norm in t_norm or q_norm in alt_norm)
+            if matched_norm or q_clean in e["t_low"]:
+                if q_norm and (q_norm == base_norm or q_norm == alt_norm):
+                    tier = 0.0
+                elif (
+                    (q_norm and (t_norm.startswith(q_norm) or alt_norm.startswith(q_norm)))
+                    or e["t_low"].startswith(q_clean)
+                ):
+                    tier = 1.0
+                elif q_norm and (word_q in t_norm or word_q in alt_norm):
+                    tier = 2.0
                 else:
-                    match_rank = 2
-            else:
-                match_rank = 0
-            tmdb_item: Dict[str, Any] = {
-                "movie_id": mid,
-                "tmdb_id": int(m.get("tmdb_id", mid)),
-                "title": title,
-                "original_title": orig_title,
-                "genres": genres_pipe,
-                "source": "tmdb",
-                "release_status": status,
-                "release_tag": _release_tag(status),
-                "is_vietnamese": bool(m.get("is_vietnamese", False)),
-                "vote_average": round(float(m.get("vote_average") or 0.0), 2),
-            }
-            if m.get("poster_url"):
-                tmdb_item["poster_url"] = str(m["poster_url"])
-            tmdb_scored.append((match_rank, -float(m.get("popularity") or 0.0), mid, tmdb_item))
+                    tier = 3.0
+                unified_matches.append((tier, -e["pop_score"], e["movie_id"], _ml_to_item(e)))
 
-    tmdb_scored.sort(key=lambda row: (row[0], row[1], row[2]))
-    tmdb_results = [row[3] for row in tmdb_scored[:limit]]
+        for e in tmdb_index:
+            if genre_clean and genre_clean not in e["genres_low"]:
+                continue
+            t_norm = e["t_norm"]
+            base_norm = e["base_norm"]
+            alt_norm = e["alt_norm"]
+            o_norm = e["o_norm"]
+            e_norm = e["e_norm"]
+            matched_norm = bool(q_norm) and (
+                q_norm in t_norm
+                or q_norm in o_norm
+                or q_norm in e_norm
+                or q_norm in alt_norm
+            )
+            if (
+                matched_norm
+                or q_clean in e["t_low"]
+                or q_clean in e["o_low"]
+                or q_clean in e["e_low"]
+            ):
+                if q_norm and (
+                    q_norm == base_norm or q_norm == alt_norm or q_norm == o_norm or q_norm == e_norm
+                ):
+                    tier = 0.0
+                elif (
+                    (
+                        q_norm
+                        and (
+                            t_norm.startswith(q_norm)
+                            or alt_norm.startswith(q_norm)
+                            or o_norm.startswith(q_norm)
+                            or e_norm.startswith(q_norm)
+                        )
+                    )
+                    or e["t_low"].startswith(q_clean)
+                    or e["o_low"].startswith(q_clean)
+                    or e["e_low"].startswith(q_clean)
+                ):
+                    tier = 1.0
+                elif q_norm and (
+                    word_q in t_norm or word_q in alt_norm or word_q in o_norm or word_q in e_norm
+                ):
+                    tier = 2.0
+                else:
+                    tier = 3.0
+                unified_matches.append((tier, -e["pop_score"], e["movie_id"], _tmdb_to_item(e)))
 
-    if source == "movielens":
-        results = ml_results[:limit]
-    elif source == "tmdb":
-        results = tmdb_results[:limit]
+        # Only run fuzzy fallback when NO exact/prefix/word/substring match exists across queried source(s)
+        if not unified_matches and q_norm and len(q_norm) >= 4:
+            for e in ml_index:
+                if genre_clean and genre_clean not in e["genres_low"]:
+                    continue
+                ratio = max(
+                    _fuzzy_title_score(q_norm, e["base_norm"]),
+                    _fuzzy_title_score(q_norm, e["alt_norm"]),
+                )
+                if ratio >= 0.72:
+                    unified_matches.append((4.0 + (1.0 - ratio), -e["pop_score"], e["movie_id"], _ml_to_item(e)))
+
+            for e in tmdb_index:
+                if genre_clean and genre_clean not in e["genres_low"]:
+                    continue
+                ratio = max(
+                    _fuzzy_title_score(q_norm, e["base_norm"]),
+                    _fuzzy_title_score(q_norm, e["o_norm"]),
+                    _fuzzy_title_score(q_norm, e["e_norm"]),
+                )
+                if ratio >= 0.72:
+                    unified_matches.append((4.0 + (1.0 - ratio), -e["pop_score"], e["movie_id"], _tmdb_to_item(e)))
+
+        unified_matches.sort(key=lambda row: (row[0], row[1], row[2]))
+        results = [row[3] for row in unified_matches[:limit]]
     else:
-        if not tmdb_results:
+        ml_results = [
+            _ml_to_item(e)
+            for e in ml_index
+            if not genre_clean or genre_clean in e["genres_low"]
+        ][:limit]
+        tmdb_filtered = [
+            e
+            for e in tmdb_index
+            if not genre_clean or genre_clean in e["genres_low"]
+        ]
+        tmdb_filtered.sort(key=lambda e: (-e["popularity"], e["movie_id"]))
+        tmdb_results = [_tmdb_to_item(e) for e in tmdb_filtered[:limit]]
+
+        if source == "movielens":
+            results = ml_results[:limit]
+        elif source == "tmdb":
+            results = tmdb_results[:limit]
+        elif not tmdb_results:
             results = ml_results[:limit]
         elif not ml_results:
             results = tmdb_results[:limit]
@@ -554,6 +1175,58 @@ MODEL_ARTIFACT_KEYS = {
 }
 
 
+@app.get("/users/{user_id}/history")
+def get_user_history(
+    user_id: int,
+    limit: int = Query(default=10, ge=1, le=50),
+):
+    user_ratings = _get_user_history(user_id)
+    user_clusters = artifacts.get("user_clusters", {})
+    users_dict = artifacts.get("users_dict", {})
+    if not user_ratings and user_id not in user_clusters and user_id not in users_dict:
+        raise HTTPException(status_code=404, detail=f"User {user_id} not found")
+
+    movies_dict = artifacts.get("movies_dict", {})
+    posters = artifacts.get("movie_posters", {})
+    mp = artifacts.get("most_popular_model")
+    pop_map = getattr(mp, "popularity", {}) if mp is not None else {}
+    if not isinstance(pop_map, dict):
+        pop_map = {}
+
+    liked_count = sum(1 for r in user_ratings.values() if r >= 4.0)
+    genre_counter: Dict[str, int] = {}
+    scored_rows: List[Tuple[float, int, int]] = []
+    for mid, rating in user_ratings.items():
+        if rating >= 4.0:
+            meta = movies_dict.get(mid, {})
+            for g in _genres_to_list(meta.get("genres", "")):
+                genre_counter[g] = genre_counter.get(g, 0) + 1
+        scored_rows.append((-float(rating), -int(pop_map.get(mid, 0)), int(mid)))
+
+    scored_rows.sort()
+    top_genres = [g for g, _ in sorted(genre_counter.items(), key=lambda kv: (-kv[1], kv[0]))[:4]]
+    top_movies: List[Dict[str, Any]] = []
+    for neg_rating, _, mid in scored_rows[:limit]:
+        meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
+        entry: Dict[str, Any] = {
+            "movie_id": int(mid),
+            "title": str(meta.get("title", "Unknown Title")),
+            "genres": str(meta.get("genres", "")),
+            "rating": round(-neg_rating, 1),
+        }
+        if str(mid) in posters:
+            entry["poster_url"] = posters[str(mid)]
+        top_movies.append(entry)
+
+    return {
+        "user_id": int(user_id),
+        "total_rated": len(user_ratings),
+        "liked_count": liked_count,
+        "top_genres": top_genres,
+        "top_movies": top_movies,
+    }
+
+
 @app.get("/users/{user_id}/recommendations")
 def get_recommendations(
     user_id: int,
@@ -568,7 +1241,26 @@ def get_recommendations(
     if rec_model is None:
         raise HTTPException(status_code=503, detail=f"Model '{model}' is not loaded")
 
-    rec_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=k)]
+    user_ratings = _get_user_history(user_id)
+    user_clusters = artifacts.get("user_clusters", {})
+    users_dict = artifacts.get("users_dict", {})
+    if (
+        (user_clusters or users_dict)
+        and not user_ratings
+        and user_id not in user_clusters
+        and user_id not in users_dict
+    ):
+        raise HTTPException(status_code=404, detail=f"User {user_id} not found")
+
+    watched_ids = set(user_ratings.keys())
+    liked_ids = {mid for mid, r in user_ratings.items() if r >= 4.0}
+
+    try:
+        rec_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=k, exclude_items=watched_ids)]
+    except TypeError:
+        raw_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=k + len(watched_ids))]
+        rec_ids = [x for x in raw_ids if x not in watched_ids][:k]
+
     movies_dict = artifacts.get("movies_dict", {})
     posters = artifacts.get("movie_posters", {})
     user_cluster = artifacts.get("user_clusters", {}).get(user_id)
@@ -577,8 +1269,8 @@ def get_recommendations(
     results = []
     for mid in rec_ids:
         meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
-        pred_score = float(rec_model.predict_one(user_id, mid))
-        reason, matched_rule = _build_reason(mid, cluster_id=cluster_id)
+        pred_score = max(1.0, min(5.0, _safe_predict_one(rec_model, None, user_id, mid, default=3.5)))
+        reason, matched_rule = _build_reason(mid, cluster_id=cluster_id, favorite_ids=liked_ids)
         item: Dict[str, Any] = {
             "movie_id": int(mid),
             "title": str(meta.get("title", "Unknown Title")),
@@ -597,6 +1289,7 @@ def get_recommendations(
         "user_cluster": cluster_id,
         "model": model,
         "k": int(k),
+        "excluded_watched_count": len(watched_ids),
         "recommendations": results,
     }
 
@@ -613,10 +1306,10 @@ def cold_start_recommend(request: ColdStartRequest):
         raise HTTPException(status_code=503, detail="Required artifacts not loaded")
 
     genre_counts = {g: 0 for g in all_genres}
-    valid_favs = set()
-    valid_ml_favs = set()
-    for mid in request.favorite_movie_ids:
-        mid = int(mid)
+    valid_favs: Set[int] = set()
+    valid_ml_favs: Set[int] = set()
+    unique_fav_ids = list(dict.fromkeys(int(mid) for mid in request.favorite_movie_ids))
+    for mid in unique_fav_ids:
         if mid in movies_dict:
             valid_favs.add(mid)
             valid_ml_favs.add(mid)
@@ -645,38 +1338,218 @@ def cold_start_recommend(request: ColdStartRequest):
             profile_str = str(match.iloc[0]["top_genres"])
 
     c_model = cluster_mf.cluster_mf_models.get(predicted_cluster, cluster_mf.global_mf)
+    global_mf = artifacts.get("global_mf") or cluster_mf.global_mf
+    cluster_pop_model = artifacts.get("cluster_popularity")
     if request.model == "mf":
-        chosen_model = artifacts.get("global_mf") or cluster_mf.global_mf
+        chosen_model = global_mf
     elif request.model == "baseline":
         chosen_model = artifacts.get("baseline_model") or cluster_mf.global_mf
     elif request.model == "most_popular":
         chosen_model = artifacts.get("most_popular_model") or cluster_mf.global_mf
     elif request.model == "cluster_popularity":
-        chosen_model = artifacts.get("cluster_popularity") or c_model
+        chosen_model = cluster_pop_model or c_model
     else:
         chosen_model = c_model
 
-    if hasattr(chosen_model, "recommend"):
-        try:
-            rec_ids = [int(x) for x in chosen_model.recommend(user_id=-1, k=request.k, exclude_items=valid_ml_favs)]
-        except TypeError:
-            raw_ids = [int(x) for x in chosen_model.recommend(user_id=-1, k=request.k + len(valid_ml_favs))]
-            rec_ids = [x for x in raw_ids if x not in valid_ml_favs][: request.k]
+    ml_stats = _get_ml_catalog_stats(movies_dict, all_genres)
+    genre_pos = ml_stats["genre_pos"]
+    idf_vec = ml_stats["idf_vec"]
+    item_genres_map = ml_stats["item_genres_map"]
+    item_unit_vecs = ml_stats["item_unit_vecs"]
+    pop_map = ml_stats["pop_map"]
+    max_log_pop = ml_stats["max_log_pop"]
+    active_rated_items: Set[int] = ml_stats["active_rated_items"]
+
+    # Build cluster-specific popularity score map from ClusterPopularityModel.cluster_ranked_items
+    cluster_pop_norm_map: Dict[int, float] = {}
+    if cluster_pop_model is not None and hasattr(cluster_pop_model, "cluster_ranked_items"):
+        c_ranked = getattr(cluster_pop_model, "cluster_ranked_items", {}).get(predicted_cluster)
+        if c_ranked:
+            denom = math.log1p(len(c_ranked)) or 1.0
+            for rank_idx, mid_r in enumerate(c_ranked):
+                cluster_pop_norm_map[int(mid_r)] = max(0.0, 1.0 - (math.log1p(rank_idx) / denom))
+
+    genre_sim_by_mid: Dict[int, float] = {}
+    matched_genres_by_mid: Dict[int, List[str]] = {}
+    latent_sim_by_mid: Dict[int, float] = {}
+    pred_score_by_mid: Dict[int, float] = {}
+    has_latent = False
+
+    if total_genres > 0 and movies_dict:
+        user_vec = vector[0]
+        cluster_centroid = _get_cluster_genre_centroid(predicted_cluster, all_genres)
+        if request.model == "cluster":
+            raw_target = 0.80 * user_vec + 0.20 * cluster_centroid
+        elif request.model == "cluster_popularity":
+            raw_target = 0.75 * user_vec + 0.25 * cluster_centroid
+        elif request.model == "mf":
+            raw_target = 0.95 * user_vec + 0.05 * cluster_centroid
+        else:
+            raw_target = user_vec
+        target_vec = raw_target * idf_vec
+        target_norm = float(np.linalg.norm(target_vec))
+        target_unit = (target_vec / target_norm) if target_norm > 0.0 else target_vec
+
+        # Smooth continuous genre focus weight (no step cliff between 2 vs 3 selected movies)
+        n_selected = max(1, len(valid_favs))
+        user_top_genres = {g for g, cnt in genre_counts.items() if cnt > 0}
+        focus_weights = {
+            g: ((cnt / n_selected) ** 1.5) * float(idf_vec[genre_pos[g]])
+            for g, cnt in genre_counts.items()
+            if cnt > 0 and g in genre_pos
+        }
+        total_focus_weight = sum(focus_weights.values()) or 1.0
+
+        candidate_ids: List[int] = []
+        for mid_int in active_rated_items:
+            if mid_int in valid_ml_favs:
+                continue
+            item_genres = item_genres_map.get(mid_int, [])
+            if not item_genres:
+                continue
+            item_unit = item_unit_vecs.get(mid_int)
+            cos = float(np.dot(target_unit, item_unit)) if item_unit is not None else 0.0
+            cos = max(0.0, min(1.0, cos))
+            focus_hit = sum(focus_weights.get(g, 0.0) for g in item_genres) / total_focus_weight
+            genre_sim = max(0.0, min(1.0, 0.72 * cos + 0.28 * focus_hit))
+            genre_sim_by_mid[mid_int] = genre_sim
+            matched_genres_by_mid[mid_int] = [g for g in item_genres if g in user_top_genres]
+            candidate_ids.append(mid_int)
+
+        # Compute latent collaborative similarity in MF Q-space for MF models when MovieLens favorites exist
+        if request.model == "cluster" and valid_ml_favs:
+            latent_sim_by_mid, has_latent = _compute_latent_similarities(
+                c_model, valid_ml_favs, candidate_ids, fallback_mf=global_mf
+            )
+        elif request.model == "mf" and valid_ml_favs:
+            latent_sim_by_mid, has_latent = _compute_latent_similarities(
+                global_mf, valid_ml_favs, candidate_ids, fallback_mf=c_model
+            )
+
+        global_by_con, cluster_by_con = _get_rule_index() if valid_ml_favs else ({}, {})
+
+        ranked: List[Tuple[float, float, float, int]] = []
+        for mid_int in candidate_ids:
+            genre_sim = genre_sim_by_mid[mid_int]
+            like_cnt = int(pop_map.get(mid_int, 0))
+            global_pop_norm = (math.log1p(like_cnt) / max_log_pop) if like_cnt > 0 else 0.0
+            c_pop_norm = cluster_pop_norm_map.get(mid_int, global_pop_norm)
+            lat_sim = latent_sim_by_mid.get(mid_int, 0.0)
+
+            if request.model in ("most_popular", "cluster_popularity"):
+                pred_clamped = _smoothed_popularity_rating(
+                    mid_int, chosen_model, c_model, like_count=like_cnt
+                )
+            else:
+                base_pred = _safe_predict_one(chosen_model, c_model, -1, mid_int, default=3.5)
+                if has_latent and lat_sim > 0.0:
+                    base_pred = base_pred + 0.30 * lat_sim
+                pred_clamped = max(1.0, min(5.0, base_pred))
+
+            pred_score_by_mid[mid_int] = pred_clamped
+            norm_quality = (pred_clamped - 1.0) / 4.0
+
+            if request.model == "cluster":
+                if has_latent:
+                    combined = (
+                        0.38 * genre_sim
+                        + 0.27 * lat_sim
+                        + 0.18 * norm_quality
+                        + 0.17 * c_pop_norm
+                    )
+                else:
+                    combined = 0.56 * genre_sim + 0.24 * norm_quality + 0.20 * c_pop_norm
+            elif request.model == "mf":
+                if has_latent:
+                    combined = (
+                        0.32 * genre_sim
+                        + 0.38 * lat_sim
+                        + 0.18 * norm_quality
+                        + 0.12 * global_pop_norm
+                    )
+                else:
+                    combined = 0.56 * genre_sim + 0.26 * norm_quality + 0.18 * global_pop_norm
+            elif request.model == "cluster_popularity":
+                combined = 0.50 * genre_sim + 0.50 * c_pop_norm
+            elif request.model == "most_popular":
+                combined = 0.42 * genre_sim + 0.58 * global_pop_norm
+            else:  # baseline
+                combined = 0.48 * genre_sim + 0.42 * norm_quality + 0.10 * global_pop_norm
+
+            # Modest boost when a genuine association rule matches user's selected MovieLens favorites
+            if valid_ml_favs:
+                rule_lift = 0.0
+                for rules_list in (
+                    cluster_by_con.get((predicted_cluster, mid_int)),
+                    global_by_con.get(mid_int),
+                ):
+                    if not rules_list:
+                        continue
+                    for rec in rules_list:
+                        if rec["ant_set"] <= valid_ml_favs:
+                            rule_lift = rec["lift"]
+                            break
+                    if rule_lift > 0.0:
+                        break
+                if rule_lift > 1.0:
+                    combined += 0.04 * min(1.0, (rule_lift - 1.0) / 3.0)
+
+            ranked.append((combined, genre_sim, pred_clamped, mid_int))
+
+        ranked.sort(key=lambda row: (-round(row[0], 6), -row[2], row[3]))
+        rec_ids = [row[3] for row in ranked[: request.k]]
     else:
-        rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=request.k, exclude_items=valid_ml_favs)]
+        # Empty / unrecognized favorite_movie_ids fallback
+        if (
+            request.model == "cluster_popularity"
+            and cluster_pop_model is not None
+            and hasattr(cluster_pop_model, "cluster_ranked_items")
+            and predicted_cluster in getattr(cluster_pop_model, "cluster_ranked_items", {})
+        ):
+            c_ranked = cluster_pop_model.cluster_ranked_items[predicted_cluster]
+            rec_ids = [int(m) for m in c_ranked if int(m) not in valid_ml_favs][: request.k]
+        elif hasattr(chosen_model, "recommend"):
+            try:
+                rec_ids = [
+                    int(x) for x in chosen_model.recommend(user_id=-1, k=request.k, exclude_items=valid_ml_favs)
+                ]
+            except TypeError:
+                raw_ids = [int(x) for x in chosen_model.recommend(user_id=-1, k=request.k + len(valid_ml_favs))]
+                rec_ids = [x for x in raw_ids if x not in valid_ml_favs][: request.k]
+        else:
+            rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=request.k, exclude_items=valid_ml_favs)]
 
     posters = artifacts.get("movie_posters", {})
     results = []
     for mid in rec_ids:
         meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
-        try:
-            pred_score = float(chosen_model.predict_one(-1, mid))
-        except Exception:
-            pred_score = float(c_model.predict_one(-1, mid))
-        pred_score = max(1.0, min(5.0, pred_score))
+        if mid in pred_score_by_mid:
+            pred_score = pred_score_by_mid[mid]
+        elif request.model in ("most_popular", "cluster_popularity"):
+            pred_score = _smoothed_popularity_rating(
+                mid, chosen_model, c_model, like_count=int(pop_map.get(mid, 0))
+            )
+        else:
+            pred_score = max(1.0, min(5.0, _safe_predict_one(chosen_model, c_model, -1, mid, default=3.5)))
+
         reason, matched_rule = _build_reason(
             mid, cluster_id=predicted_cluster, favorite_ids=valid_ml_favs
         )
+        if matched_rule is None and mid in genre_sim_by_mid and total_genres > 0:
+            cos_pct = int(round(genre_sim_by_mid[mid] * 100))
+            overlap = matched_genres_by_mid.get(mid, [])
+            overlap_str = f" ({', '.join(overlap[:3])})" if overlap else ""
+            lat_sim = latent_sim_by_mid.get(mid, 0.0)
+            if request.model == "cluster_popularity":
+                reason = f"Phổ biến cụm #{predicted_cluster} · khớp {cos_pct}% thể loại{overlap_str}"
+            elif request.model == "most_popular":
+                reason = f"Phim kinh điển phổ biến · khớp {cos_pct}% gu đã chọn{overlap_str}"
+            elif request.model == "baseline":
+                reason = f"Điểm đánh giá chuẩn hóa cao · khớp {cos_pct}% thể loại{overlap_str}"
+            elif has_latent and lat_sim >= 0.35:
+                reason = f"Khớp {cos_pct}% gu đã chọn{overlap_str} · tương đồng tiềm ẩn cao · cụm #{predicted_cluster}"
+            else:
+                reason = f"Khớp {cos_pct}% gu đã chọn{overlap_str} · cụm #{predicted_cluster}"
         item: Dict[str, Any] = {
             "movie_id": int(mid),
             "title": str(meta.get("title", "Unknown Title")),
@@ -710,23 +1583,89 @@ def recommend_new_releases(
         description="Filter category: all, now_showing, coming_soon, or vn",
     ),
     k: int = Query(default=10, ge=1, le=100),
+    favorite_movie_ids: Optional[str] = Query(
+        default=None,
+        description="Comma-separated favorite movie IDs (MovieLens or TMDB) for personalized H5 ranking",
+    ),
+    user_id: Optional[int] = Query(
+        default=None,
+        ge=1,
+        description="Optional existing MovieLens user ID to personalize TMDB ranking from liked history",
+    ),
 ):
     vn_movies: List[Dict[str, Any]] = artifacts.get("vn_movies", [])
+    vn_movies_dict: Dict[int, Any] = artifacts.get("vn_movies_dict", {})
+    movies_dict: Dict[int, Any] = artifacts.get("movies_dict", {})
     all_genres: List[str] = artifacts.get("all_genres", [])
     if not vn_movies or not all_genres:
         raise HTTPException(status_code=503, detail="TMDB new-releases catalog not loaded")
 
     centroid = _get_cluster_genre_centroid(cluster_id, all_genres)
-    genre_pos = {g: idx for idx, g in enumerate(all_genres)}
+    tmdb_idx = _get_tmdb_content_index(vn_movies, all_genres)
+    genre_pos = tmdb_idx["genre_pos"]
+    idf_vec = tmdb_idx["idf_vec"]
+    ml_genres_rows = tmdb_idx["ml_genres_rows"]
+    tmdb_genre_sets = tmdb_idx["tmdb_genre_sets"]
+    raw_genre_unit = tmdb_idx["raw_genre_unit"]
+    idf_genre_unit = tmdb_idx["idf_genre_unit"]
+    tfidf_matrix = tmdb_idx["tfidf_matrix"]
+    mid_to_row = tmdb_idx["mid_to_row"]
+    max_log_pop = tmdb_idx["max_log_pop"]
+    max_log_votes = tmdb_idx["max_log_votes"]
 
-    if category == "now_showing":
-        candidates = [m for m in vn_movies if m.get("release_status") == "now_showing"]
-    elif category == "coming_soon":
-        candidates = [m for m in vn_movies if m.get("release_status") == "coming_soon"]
-    elif category == "vn":
-        candidates = [m for m in vn_movies if bool(m.get("is_vietnamese", False))]
-    else:
-        candidates = list(vn_movies)
+    # Parse optional personalized signals (favorite_movie_ids or user_id liked movies)
+    parsed_fav_ids: List[int] = []
+    if favorite_movie_ids:
+        for tok in favorite_movie_ids.split(","):
+            tok = tok.strip()
+            if tok.lstrip("-").isdigit():
+                parsed_fav_ids.append(int(tok))
+    elif user_id is not None:
+        u_hist = _get_user_history(user_id)
+        parsed_fav_ids = [mid for mid, r in u_hist.items() if r >= 4.0]
+        if cluster_id is None:
+            resolved_cluster = artifacts.get("user_clusters", {}).get(user_id)
+            if resolved_cluster is not None:
+                cluster_id = int(resolved_cluster)
+                centroid = _get_cluster_genre_centroid(cluster_id, all_genres)
+    parsed_fav_ids = list(dict.fromkeys(parsed_fav_ids))
+
+    genre_counts = {g: 0 for g in all_genres}
+    selected_tmdb_mids: Set[int] = set()
+    selected_tmdb_ids: Set[int] = set()
+    selected_tmdb_rows: List[int] = []
+    selected_tmdb_genres: Set[str] = set()
+    lang_counts: Dict[str, int] = {}
+    valid_fav_count = 0
+
+    for mid in parsed_fav_ids:
+        if mid in movies_dict:
+            valid_fav_count += 1
+            for g in _genres_to_list(movies_dict[mid].get("genres", "")):
+                if g in genre_counts:
+                    genre_counts[g] += 1
+        elif mid in vn_movies_dict:
+            valid_fav_count += 1
+            m_fav = vn_movies_dict[mid]
+            selected_tmdb_mids.add(mid)
+            if m_fav.get("tmdb_id") is not None:
+                selected_tmdb_ids.add(int(m_fav["tmdb_id"]))
+            row_i = mid_to_row.get(mid)
+            if row_i is not None:
+                selected_tmdb_rows.append(row_i)
+            for g in _genres_to_list(m_fav.get("genres", [])):
+                if g in genre_counts:
+                    genre_counts[g] += 1
+            for tg in m_fav.get("tmdb_genres") or []:
+                tg_s = str(tg).strip()
+                if tg_s:
+                    selected_tmdb_genres.add(tg_s)
+            lang = str(m_fav.get("original_language") or "").strip().lower()
+            if lang:
+                lang_counts[lang] = lang_counts.get(lang, 0) + 1
+
+    total_fav_genres = sum(genre_counts.values())
+    is_personalized = valid_fav_count > 0 and total_fav_genres > 0
 
     cluster_short = _cluster_top_genres_short(cluster_id)
     profiles_df: Optional[pd.DataFrame] = artifacts.get("cluster_profiles")
@@ -736,87 +1675,288 @@ def recommend_new_releases(
         if not match.empty:
             cluster_desc = str(match.iloc[0]["top_genres"])
 
-    scored: List[tuple] = []
-    for m in candidates:
-        ml_genres = _genres_to_list(m.get("genres"))
-        item_vec = np.zeros(len(all_genres), dtype=float)
-        for g in ml_genres:
-            if g in genre_pos:
-                item_vec[genre_pos[g]] = 1.0
-
-        cosine = _cosine_similarity(centroid, item_vec)
-        vote_avg = float(m.get("vote_average") or 0.0)
-        vote_cnt = max(0, int(m.get("vote_count") or 0))
-        # Bayesian smoothed TMDB score in [0, 1] so upcoming/low-vote titles stay comparable
-        tmdb_quality = ((vote_avg * vote_cnt) + (6.5 * 10.0)) / (vote_cnt + 10.0) / 10.0
-        tmdb_quality = max(0.0, min(1.0, tmdb_quality))
-        combined_score = 0.70 * cosine + 0.30 * tmdb_quality
-
+    candidate_indices: List[int] = []
+    for row_idx, m in enumerate(vn_movies):
         status = str(m.get("release_status") or "catalog")
-        status_rank = RELEASE_STATUS_PRIORITY.get(status, 2)
-        popularity = float(m.get("popularity") or 0.0)
-        tmdb_id = int(m.get("tmdb_id", m.get("movie_id", 0)))
-
-        scored.append((status_rank, -round(combined_score, 6), -popularity, tmdb_id, cosine, combined_score, m))
-
-    scored.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
+        if category == "now_showing" and status != "now_showing":
+            continue
+        if category == "coming_soon" and status != "coming_soon":
+            continue
+        if category == "vn" and not bool(m.get("is_vietnamese", False)):
+            continue
+        if is_personalized:
+            tmdb_id = int(m.get("tmdb_id", m.get("movie_id", 0)))
+            mid = int(m.get("movie_id", 1_000_000 + tmdb_id))
+            if mid in selected_tmdb_mids or tmdb_id in selected_tmdb_ids:
+                continue
+        candidate_indices.append(row_idx)
 
     results: List[Dict[str, Any]] = []
-    for _, _, _, tmdb_id, cosine, combined_score, m in scored[:k]:
-        status = str(m.get("release_status") or "catalog")
-        tag = _release_tag(status)
-        mid = int(m.get("movie_id", 1_000_000 + tmdb_id))
-        genres_pipe = _genres_to_pipe(m.get("genres"))
-
-        cosine_pct = int(round(cosine * 100))
-        if cluster_id is not None:
-            base_reason = (
-                f"Khớp Cụm #{cluster_id} ({cluster_short}) · Tương đồng thể loại {cosine_pct}%"
-                if cluster_short
-                else f"Khớp Cụm #{cluster_id} · Tương đồng thể loại {cosine_pct}%"
+    if not is_personalized:
+        # Cluster-browse mode: preserve now_showing > coming_soon > catalog priority
+        centroid_norm = float(np.linalg.norm(centroid))
+        centroid_unit = (centroid / centroid_norm) if centroid_norm > 0.0 else centroid
+        scored_browse: List[tuple] = []
+        for row_idx in candidate_indices:
+            m = vn_movies[row_idx]
+            cosine = float(np.dot(centroid_unit, raw_genre_unit[row_idx]))
+            cosine = max(0.0, min(1.0, cosine))
+            vote_avg = float(m.get("vote_average") or 0.0)
+            vote_cnt = max(0, int(m.get("vote_count") or 0))
+            status = str(m.get("release_status") or "catalog")
+            tmdb_quality = _tmdb_bayesian_quality(vote_avg, vote_cnt, status)
+            combined_score = 0.70 * cosine + 0.30 * tmdb_quality
+            status_rank = RELEASE_STATUS_PRIORITY.get(status, 2)
+            popularity = float(m.get("popularity") or 0.0)
+            tmdb_id = int(m.get("tmdb_id", m.get("movie_id", 0)))
+            scored_browse.append(
+                (status_rank, -round(combined_score, 6), -popularity, tmdb_id, cosine, combined_score, m)
             )
-        else:
-            base_reason = f"Khớp gu thể loại chung · Tương đồng {cosine_pct}%"
-        if tag:
-            reason = f"{base_reason} · {tag}"
-        elif m.get("is_vietnamese"):
-            reason = f"{base_reason} · Phim Việt"
-        else:
-            reason = base_reason
 
-        item: Dict[str, Any] = {
-            "movie_id": mid,
-            "tmdb_id": tmdb_id,
-            "title": str(m.get("title") or "Unknown Title"),
-            "original_title": str(m.get("original_title") or m.get("title") or ""),
-            "genres": genres_pipe,
-            "tmdb_genres": list(m.get("tmdb_genres") or []),
-            "release_date": str(m.get("release_date") or ""),
-            "release_status": status,
-            "release_tag": tag,
-            "is_vietnamese": bool(m.get("is_vietnamese", False)),
-            "vote_average": round(float(m.get("vote_average") or 0.0), 2),
-            "vote_count": int(m.get("vote_count") or 0),
-            "popularity": round(float(m.get("popularity") or 0.0), 3),
-            "cosine_score": round(float(cosine), 4),
-            "match_score": round(float(combined_score), 4),
-            "reason": reason,
-            "source": "tmdb",
+        scored_browse.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
+        for _, _, _, tmdb_id, cosine, combined_score, m in scored_browse[:k]:
+            status = str(m.get("release_status") or "catalog")
+            tag = _release_tag(status)
+            mid = int(m.get("movie_id", 1_000_000 + tmdb_id))
+            genres_pipe = _genres_to_pipe(m.get("genres"))
+            cosine_pct = int(round(cosine * 100))
+            if cluster_id is not None:
+                base_reason = (
+                    f"Khớp cụm #{cluster_id} ({cluster_short}) · tương đồng thể loại {cosine_pct}%"
+                    if cluster_short
+                    else f"Khớp cụm #{cluster_id} · tương đồng thể loại {cosine_pct}%"
+                )
+            else:
+                base_reason = f"Khớp gu thể loại chung · tương đồng {cosine_pct}%"
+            if tag:
+                reason = f"{base_reason} · {tag.lower()}"
+            elif m.get("is_vietnamese"):
+                reason = f"{base_reason} · phim Việt"
+            else:
+                reason = base_reason
+
+            item: Dict[str, Any] = {
+                "movie_id": mid,
+                "tmdb_id": tmdb_id,
+                "title": str(m.get("title") or "Unknown Title"),
+                "original_title": str(m.get("original_title") or m.get("title") or ""),
+                "english_title": str(m.get("english_title") or m.get("original_title") or m.get("title") or ""),
+                "genres": genres_pipe,
+                "tmdb_genres": list(m.get("tmdb_genres") or []),
+                "release_date": str(m.get("release_date") or ""),
+                "release_status": status,
+                "release_tag": tag,
+                "is_vietnamese": bool(m.get("is_vietnamese", False)),
+                "vote_average": round(float(m.get("vote_average") or 0.0), 2),
+                "vote_count": int(m.get("vote_count") or 0),
+                "popularity": round(float(m.get("popularity") or 0.0), 3),
+                "cosine_score": round(float(cosine), 4),
+                "match_score": round(float(combined_score), 4),
+                "reason": reason,
+                "source": "tmdb",
+            }
+            if m.get("poster_url"):
+                item["poster_url"] = str(m["poster_url"])
+            if m.get("overview"):
+                item["overview"] = str(m["overview"])
+            results.append(item)
+        algorithm_name = "cluster_centroid_cosine_tmdb"
+    else:
+        # Personalized H5 full-catalog mode (blend personal profile + cluster centroid + language + TF-IDF + quality + popularity)
+        user_vec = np.array([genre_counts[g] / total_fav_genres for g in all_genres], dtype=float)
+        if cluster_id is not None:
+            raw_target = 0.82 * user_vec + 0.18 * centroid
+        else:
+            raw_target = user_vec
+        target_idf = raw_target * idf_vec
+        target_norm = float(np.linalg.norm(target_idf))
+        target_unit = (target_idf / target_norm) if target_norm > 0.0 else target_idf
+
+        if valid_fav_count > 5:
+            ranked_genres = sorted(
+                ((cnt, g) for g, cnt in genre_counts.items() if cnt > 0),
+                key=lambda kv: (-kv[0], kv[1]),
+            )
+            min_cnt = max(2, math.ceil(valid_fav_count * 0.15))
+            sig = {g for cnt, g in ranked_genres if cnt >= min_cnt}
+            if len(sig) < 3:
+                sig.update(g for _, g in ranked_genres[:3])
+            user_selected_genres = sig
+        else:
+            user_selected_genres = {g for g, cnt in genre_counts.items() if cnt > 0}
+        focus_weights = {
+            g: ((cnt / max(1, valid_fav_count)) ** 1.5) * float(idf_vec[genre_pos[g]])
+            for g, cnt in genre_counts.items()
+            if cnt > 0 and g in genre_pos
         }
-        if m.get("poster_url"):
-            item["poster_url"] = str(m["poster_url"])
-        if m.get("overview"):
-            item["overview"] = str(m["overview"])
-        results.append(item)
+        total_focus = sum(focus_weights.values()) or 1.0
+
+        # Language affinity from selected TMDB movies
+        total_lang_votes = sum(lang_counts.values())
+        lang_shares = (
+            {lang: cnt / total_lang_votes for lang, cnt in lang_counts.items()}
+            if total_lang_votes > 0
+            else {}
+        )
+        has_tmdb_favs = len(selected_tmdb_rows) > 0
+
+        # Precompute TF-IDF similarity vector against selected TMDB movies in one sparse matvec
+        text_sims: Optional[np.ndarray] = None
+        if has_tmdb_favs and tfidf_matrix is not None:
+            fav_sub = tfidf_matrix[selected_tmdb_rows]
+            query_vec = np.asarray(fav_sub.mean(axis=0)).ravel()
+            q_norm = float(np.linalg.norm(query_vec))
+            if q_norm > 0.0:
+                query_vec = query_vec / q_norm
+                text_sims = np.asarray(tfidf_matrix.dot(query_vec)).ravel()
+
+        scored_personal: List[tuple] = []
+        for row_idx in candidate_indices:
+            m = vn_movies[row_idx]
+            ml_genres = ml_genres_rows[row_idx]
+            cos_idf = max(0.0, min(1.0, float(np.dot(target_unit, idf_genre_unit[row_idx]))))
+            focus_hit = sum(focus_weights.get(g, 0.0) for g in ml_genres) / total_focus
+            genre_sim = 0.72 * cos_idf + 0.28 * focus_hit
+
+            if selected_tmdb_genres:
+                cand_tg = tmdb_genre_sets[row_idx]
+                if cand_tg:
+                    tg_overlap = len(cand_tg & selected_tmdb_genres) / len(cand_tg | selected_tmdb_genres)
+                    genre_sim = 0.85 * genre_sim + 0.15 * tg_overlap
+            genre_sim = max(0.0, min(1.0, genre_sim))
+
+            lang = str(m.get("original_language") or "").strip().lower()
+            lang_aff = float(lang_shares.get(lang, 0.0)) if lang_shares else 0.0
+            txt_sim = max(0.0, min(1.0, float(text_sims[row_idx]))) if text_sims is not None else 0.0
+
+            vote_avg = float(m.get("vote_average") or 0.0)
+            vote_cnt = max(0, int(m.get("vote_count") or 0))
+            popularity = max(0.0, float(m.get("popularity") or 0.0))
+            status = str(m.get("release_status") or "catalog")
+
+            tmdb_quality = _tmdb_bayesian_quality(vote_avg, vote_cnt, status)
+            pop_norm = (
+                0.55 * (math.log1p(popularity) / max_log_pop)
+                + 0.45 * (math.log1p(vote_cnt) / max_log_votes)
+            )
+            pop_norm = max(0.0, min(1.0, pop_norm))
+
+            # Gentle theatrical boost in "all" mode instead of a hard status wall
+            if category == "all":
+                status_boost = 0.04 if status == "now_showing" else (0.02 if status == "coming_soon" else 0.0)
+            else:
+                status_boost = 0.0
+
+            genre_rule = _find_matching_genre_rule(ml_genres, user_selected_genres)
+            rule_boost = (
+                0.02 * min(1.0, max(0.0, (genre_rule["lift"] - 1.0) / 4.0))
+                if genre_rule is not None
+                else 0.0
+            )
+
+            if has_tmdb_favs:
+                combined_score = (
+                    0.40 * genre_sim
+                    + 0.16 * lang_aff
+                    + 0.14 * txt_sim
+                    + 0.15 * tmdb_quality
+                    + 0.15 * pop_norm
+                    + status_boost
+                    + rule_boost
+                )
+            else:
+                combined_score = (
+                    0.54 * genre_sim
+                    + 0.24 * tmdb_quality
+                    + 0.22 * pop_norm
+                    + status_boost
+                    + rule_boost
+                )
+            combined_score = max(0.0, min(1.0, combined_score))
+            tmdb_id = int(m.get("tmdb_id", m.get("movie_id", 0)))
+            scored_personal.append(
+                (
+                    -round(combined_score, 6),
+                    -popularity,
+                    tmdb_id,
+                    genre_sim,
+                    combined_score,
+                    lang_aff,
+                    txt_sim,
+                    genre_rule,
+                    m,
+                )
+            )
+
+        scored_personal.sort(key=lambda row: (row[0], row[1], row[2]))
+        for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m in scored_personal[:k]:
+            status = str(m.get("release_status") or "catalog")
+            tag = _release_tag(status)
+            mid = int(m.get("movie_id", 1_000_000 + tmdb_id))
+            ml_genres = _genres_to_list(m.get("genres"))
+            genres_pipe = "|".join(ml_genres)
+            overlap = [g for g in ml_genres if g in user_selected_genres]
+            sim_pct = int(round(genre_sim * 100))
+
+            reason_parts: List[str] = []
+            if overlap:
+                reason_parts.append(f"Khớp {sim_pct}% gu đã chọn ({', '.join(overlap[:3])})")
+            else:
+                reason_parts.append(f"Khớp {sim_pct}% hồ sơ thể loại")
+
+            lang = str(m.get("original_language") or "").strip().lower()
+            if lang_aff >= 0.4 and lang in LANGUAGE_DISPLAY_NAMES:
+                reason_parts.append(f"cùng phim {LANGUAGE_DISPLAY_NAMES[lang]}")
+            if genre_rule is not None:
+                ant_txt = ", ".join(genre_rule["antecedents"])
+                con_txt = ", ".join(genre_rule["consequents"])
+                reason_parts.append(f"Luật thể loại {ant_txt} → {con_txt} (lift {genre_rule['lift']:.2f})")
+            elif txt_sim >= 0.18:
+                reason_parts.append("tương đồng chủ đề nội dung")
+            if tag:
+                reason_parts.append(tag.lower())
+            elif m.get("is_vietnamese") and lang_aff < 0.4:
+                reason_parts.append("phim Việt")
+
+            item = {
+                "movie_id": mid,
+                "tmdb_id": tmdb_id,
+                "title": str(m.get("title") or "Unknown Title"),
+                "original_title": str(m.get("original_title") or m.get("title") or ""),
+                "english_title": str(m.get("english_title") or m.get("original_title") or m.get("title") or ""),
+                "genres": genres_pipe,
+                "tmdb_genres": list(m.get("tmdb_genres") or []),
+                "release_date": str(m.get("release_date") or ""),
+                "release_status": status,
+                "release_tag": tag,
+                "is_vietnamese": bool(m.get("is_vietnamese", False)),
+                "vote_average": round(float(m.get("vote_average") or 0.0), 2),
+                "vote_count": int(m.get("vote_count") or 0),
+                "popularity": round(float(m.get("popularity") or 0.0), 3),
+                "cosine_score": round(float(genre_sim), 4),
+                "match_score": round(float(combined_score), 4),
+                "reason": " · ".join(reason_parts),
+                "source": "tmdb",
+            }
+            if genre_rule is not None:
+                item["genre_rule"] = genre_rule
+            if m.get("poster_url"):
+                item["poster_url"] = str(m["poster_url"])
+            if m.get("overview"):
+                item["overview"] = str(m["overview"])
+            results.append(item)
+        algorithm_name = "personal_blend_tmdb"
 
     meta = artifacts.get("vn_movies_meta", {})
     return {
         "cluster_id": cluster_id,
         "cluster_description": cluster_desc,
         "category": category,
-        "algorithm": "cluster_centroid_cosine_tmdb",
+        "algorithm": algorithm_name,
+        "personalized": is_personalized,
+        "n_favorites_used": valid_fav_count if is_personalized else 0,
         "k": int(k),
-        "total_candidates": len(candidates),
+        "total_candidates": len(candidate_indices),
         "fetched_at": meta.get("fetched_at"),
         "tmdb_attribution": TMDB_ATTRIBUTION,
         "recommendations": results,
@@ -874,3 +2014,19 @@ def get_rules(
         results.append(item)
 
     return {"total": len(results), "cluster_id": cluster_id, "rules": results}
+
+
+def _warm_caches() -> None:
+    if artifacts.get("movies_df") is not None:
+        _get_ml_search_index()
+    if artifacts.get("vn_movies"):
+        _get_tmdb_search_index()
+    if artifacts.get("movies_dict") and artifacts.get("all_genres"):
+        _get_ml_catalog_stats(artifacts["movies_dict"], artifacts["all_genres"])
+    if artifacts.get("vn_movies") and artifacts.get("all_genres"):
+        _get_tmdb_content_index(artifacts["vn_movies"], artifacts["all_genres"])
+    _get_rule_index()
+    _get_genre_rules_list()
+
+
+_warm_caches()

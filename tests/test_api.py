@@ -503,3 +503,456 @@ def test_new_releases_priority_filtering_and_cluster_ranking():
         api.main.artifacts["vn_movies_dict"] = prev_vn_dict
         api.main.artifacts["cluster_model"] = prev_cm
         api.main.artifacts["vn_movies_meta"] = prev_meta
+
+
+def test_existing_user_recommendations_exclude_watched_and_truthful_rules():
+    prev_itemcf = api.main.artifacts.get("itemcf_model")
+    prev_rules = api.main.artifacts.get("rules_df")
+    prev_crules = api.main.artifacts.get("cluster_rules_df")
+
+    class HistoryDummyModel(DummyModel):
+        def __init__(self, items, user_ratings):
+            super().__init__(items)
+            self.user_ratings = user_ratings
+
+    try:
+        # Rule: liking movie 1 -> recommends movie 2
+        rule_df = pd.DataFrame(
+            [{"antecedents": [1], "consequents": [2], "support": 0.08, "confidence": 0.8, "lift": 2.5}]
+        )
+        crule_df = pd.DataFrame(
+            [{"cluster_id": 0, "antecedents": [1], "consequents": [2], "support": 0.08, "confidence": 0.8, "lift": 2.5}]
+        )
+        api.main.artifacts["rules_df"] = rule_df
+        api.main.artifacts["cluster_rules_df"] = crule_df
+
+        # Case A: user 1 watched movie 1 (liked: 5.0) and movie 3 (disliked: 2.0)
+        api.main.artifacts["itemcf_model"] = HistoryDummyModel([1, 2, 3, 4, 5], {1: {1: 5.0, 3: 2.0}})
+        res = client.get("/users/1/recommendations?k=5&model=itemcf")
+        assert res.status_code == 200
+        body = res.json()
+        rec_ids = [r["movie_id"] for r in body["recommendations"]]
+        assert 1 not in rec_ids and 3 not in rec_ids
+        assert body["excluded_watched_count"] == 2
+        rec_by_id = {r["movie_id"]: r for r in body["recommendations"]}
+        assert 2 in rec_by_id
+        assert rec_by_id[2].get("matched_rule") is not None
+        assert rec_by_id[2]["matched_rule"]["antecedent_ids"] == [1]
+
+        # Case B: user 1 did NOT like movie 1 (rated only movie 3 with 5.0) -> MUST NOT hallucinate rule [1] -> [2]
+        api.main.artifacts["itemcf_model"] = HistoryDummyModel([1, 2, 3, 4, 5], {1: {3: 5.0}})
+        res_no_rule = client.get("/users/1/recommendations?k=5&model=itemcf")
+        assert res_no_rule.status_code == 200
+        rec_by_id_b = {r["movie_id"]: r for r in res_no_rule.json()["recommendations"]}
+        assert 2 in rec_by_id_b
+        assert "matched_rule" not in rec_by_id_b[2]
+        assert "Luật kết hợp" not in rec_by_id_b[2]["reason"]
+    finally:
+        api.main.artifacts["itemcf_model"] = prev_itemcf
+        api.main.artifacts["rules_df"] = prev_rules
+        api.main.artifacts["cluster_rules_df"] = prev_crules
+
+
+def test_user_history_endpoint():
+    prev_itemcf = api.main.artifacts.get("itemcf_model")
+
+    class HistoryDummyModel(DummyModel):
+        def __init__(self, items, user_ratings):
+            super().__init__(items)
+            self.user_ratings = user_ratings
+
+    try:
+        api.main.artifacts["itemcf_model"] = HistoryDummyModel(
+            [1, 2, 3, 4, 5], {1: {1: 5.0, 2: 4.0, 3: 2.0}}
+        )
+        res = client.get("/users/1/history?limit=5")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["user_id"] == 1
+        assert body["total_rated"] == 3
+        assert body["liked_count"] == 2
+        assert len(body["top_movies"]) == 3
+        assert body["top_movies"][0]["movie_id"] == 1
+        assert body["top_movies"][0]["rating"] == 5.0
+
+        res_404 = client.get("/users/999999/history")
+        assert res_404.status_code == 404
+    finally:
+        api.main.artifacts["itemcf_model"] = prev_itemcf
+
+
+def test_movies_unified_search_ranking_and_no_fuzzy_pollution():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    sample_vn = [
+        {
+            "movie_id": 1000501,
+            "tmdb_id": 501,
+            "title": "Mai (2024)",
+            "original_title": "Mai",
+            "english_title": "Mai",
+            "genres": ["Drama", "Romance"],
+            "release_status": "catalog",
+            "is_vietnamese": True,
+            "vote_average": 7.2,
+            "vote_count": 20,
+            "popularity": 25.0,
+        },
+        {
+            "movie_id": 1000502,
+            "tmdb_id": 502,
+            "title": "Doraemon: Nobita và Đảo Kho Báu (2026)",
+            "original_title": "Doraemon",
+            "english_title": "Doraemon: Nobita",
+            "genres": ["Animation", "Children's"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 7.5,
+            "vote_count": 100,
+            "popularity": 40.0,
+        },
+    ]
+    try:
+        api.main.artifacts["vn_movies"] = sample_vn
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample_vn}
+
+        res_mai = client.get("/movies?q=Mai&limit=5")
+        assert res_mai.status_code == 200
+        assert res_mai.json()["movies"][0]["movie_id"] == 1000501
+
+        res_dora = client.get("/movies?q=Doraemon&limit=5")
+        assert res_dora.status_code == 200
+        movies = res_dora.json()["movies"]
+        assert len(movies) == 1
+        assert movies[0]["movie_id"] == 1000502
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+
+
+def test_new_releases_personalized_full_catalog_and_genre_rules():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    prev_gr = api.main.artifacts.get("genre_rules_df")
+    sample_vn = [
+        {
+            "movie_id": 1000601,
+            "tmdb_id": 601,
+            "title": "Selected Anime (2022)",
+            "original_title": "Selected Anime",
+            "english_title": "Selected Anime",
+            "original_language": "ja",
+            "genres": ["Animation", "Fantasy"],
+            "tmdb_genres": ["Animation", "Fantasy"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.4,
+            "vote_count": 5000,
+            "popularity": 90.0,
+            "overview": "A magical spirit adventure in Tokyo.",
+        },
+        {
+            "movie_id": 1000602,
+            "tmdb_id": 602,
+            "title": "Unrelated Now Showing Action (2026)",
+            "original_title": "Unrelated Now Showing Action",
+            "english_title": "Unrelated Now Showing Action",
+            "original_language": "en",
+            "genres": ["Action", "Crime"],
+            "tmdb_genres": ["Action", "Crime"],
+            "release_status": "now_showing",
+            "is_vietnamese": False,
+            "vote_average": 6.1,
+            "vote_count": 40,
+            "popularity": 15.0,
+            "overview": "A bank heist shootout in Miami.",
+        },
+        {
+            "movie_id": 1000603,
+            "tmdb_id": 603,
+            "title": "Acclaimed Ghibli Anime (2025)",
+            "original_title": "Acclaimed Ghibli Anime",
+            "english_title": "Acclaimed Ghibli Anime",
+            "original_language": "ja",
+            "genres": ["Animation", "Children's", "Fantasy"],
+            "tmdb_genres": ["Animation", "Family", "Fantasy"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.6,
+            "vote_count": 12000,
+            "popularity": 120.0,
+            "overview": "A magical spirit adventure with mythical creatures.",
+        },
+        {
+            "movie_id": 1000604,
+            "tmdb_id": 604,
+            "title": "Zero Vote Obscure Anime (2024)",
+            "original_title": "Zero Vote Obscure Anime",
+            "english_title": "Zero Vote Obscure Anime",
+            "original_language": "ja",
+            "genres": ["Animation", "Fantasy"],
+            "tmdb_genres": ["Animation", "Fantasy"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 0.0,
+            "vote_count": 0,
+            "popularity": 1.0,
+            "overview": "",
+        },
+    ]
+    sample_genre_rules = pd.DataFrame(
+        [
+            {
+                "antecedents": ["Animation"],
+                "consequents": ["Children's"],
+                "support": 0.095,
+                "confidence": 0.76,
+                "lift": 4.36,
+            }
+        ]
+    )
+    try:
+        api.main.artifacts["vn_movies"] = sample_vn
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample_vn}
+        api.main.artifacts["genre_rules_df"] = sample_genre_rules
+
+        res = client.get("/recommend/new-releases?category=all&k=5&favorite_movie_ids=1000601")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["personalized"] is True
+        assert body["algorithm"] == "personal_blend_tmdb"
+        recs = body["recommendations"]
+        rec_ids = [r["movie_id"] for r in recs]
+        # Selected favorite must be excluded
+        assert 1000601 not in rec_ids
+        # Catalog acclaimed anime must rank #1 ahead of unrelated now_showing and zero-vote title
+        assert rec_ids[0] == 1000603
+        assert rec_ids.index(1000603) < rec_ids.index(1000602)
+        assert rec_ids.index(1000603) < rec_ids.index(1000604)
+        # Genre rule Animation -> Children's must be attached truthfully
+        assert recs[0].get("genre_rule") is not None
+        assert recs[0]["genre_rule"]["antecedents"] == ["Animation"]
+        assert recs[0]["genre_rule"]["consequents"] == ["Children's"]
+        assert "Luật thể loại" in recs[0]["reason"]
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+        api.main.artifacts["genre_rules_df"] = prev_gr
+
+
+def test_cold_start_cluster_popularity_respects_cluster_and_damps_ratings():
+    prev_cp = api.main.artifacts.get("cluster_popularity")
+    prev_mp = api.main.artifacts.get("most_popular_model")
+    prev_cm = api.main.artifacts.get("cluster_model")
+    prev_bm = api.main.artifacts.get("baseline_model")
+
+    class FakeClusterPop:
+        def __init__(self):
+            self.global_mean = 3.5
+            self.popularity = {1: 500, 2: 400, 3: 1, 4: 350, 5: 200}
+            self.item_mean = {1: 4.3, 2: 4.0, 3: 5.0, 4: 4.2, 5: 3.9}
+            self.ranked_items = [1, 2, 4, 5, 3]
+            self.cluster_ranked_items = {0: [4, 2, 1, 5, 3]}
+
+        def predict_one(self, user_id, movie_id):
+            return self.item_mean.get(movie_id, self.global_mean)
+
+        def recommend(self, user_id, k=10, exclude_items=None):
+            ex = set(exclude_items or set())
+            return [m for m in self.ranked_items if m not in ex][:k]
+
+    try:
+        fake_cp = FakeClusterPop()
+        api.main.artifacts["cluster_popularity"] = fake_cp
+        api.main.artifacts["most_popular_model"] = fake_cp
+        api.main.artifacts["cluster_model"] = DummyClusterModel()
+        api.main.artifacts["baseline_model"] = None
+
+        # Movie 3 has raw item_mean=5.0 with only 1 like -> must be Bayesian-damped below 4.5, and
+        # Movie 4 (Action, top of cluster 0) must beat obscure Movie 3 when selecting Action/Adventure favorites
+        res = client.post(
+            "/recommend/cold-start",
+            json={"favorite_movie_ids": [2], "k": 4, "model": "cluster_popularity"},
+        )
+        assert res.status_code == 200
+        recs = res.json()["recommendations"]
+        rec_by_id = {r["movie_id"]: r for r in recs}
+        assert 2 not in rec_by_id
+        if 3 in rec_by_id:
+            assert rec_by_id[3]["predicted_rating"] < 4.5
+
+        # Empty/unrecognized IDs with cluster_popularity must fall back to cluster_ranked_items[0] (starts with 4, not global 1)
+        res_empty = client.post(
+            "/recommend/cold-start",
+            json={"favorite_movie_ids": [999999], "k": 3, "model": "cluster_popularity"},
+        )
+        assert res_empty.status_code == 200
+        assert [r["movie_id"] for r in res_empty.json()["recommendations"]] == [4, 2, 1]
+    finally:
+        api.main.artifacts["cluster_popularity"] = prev_cp
+        api.main.artifacts["most_popular_model"] = prev_mp
+        api.main.artifacts["cluster_model"] = prev_cm
+        api.main.artifacts["baseline_model"] = prev_bm
+
+
+def test_movies_search_punctuation_and_fast_typo_matching():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    sample_vn = [
+        {
+            "movie_id": 1000701,
+            "tmdb_id": 701,
+            "title": "Người Nhện (2002)",
+            "original_title": "Spider-Man",
+            "english_title": "Spider-Man",
+            "genres": ["Action", "Sci-Fi"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 7.3,
+            "vote_count": 18000,
+            "popularity": 80.0,
+        },
+        {
+            "movie_id": 1000702,
+            "tmdb_id": 702,
+            "title": "Robot Biết Yêu (2008)",
+            "original_title": "WALL·E",
+            "english_title": "WALL·E",
+            "genres": ["Animation", "Sci-Fi"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.1,
+            "vote_count": 19000,
+            "popularity": 70.0,
+        },
+        {
+            "movie_id": 1000703,
+            "tmdb_id": 703,
+            "title": "Hố Đen Tử Thần (2014)",
+            "original_title": "Interstellar",
+            "english_title": "Interstellar",
+            "genres": ["Adventure", "Drama", "Sci-Fi"],
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.4,
+            "vote_count": 35000,
+            "popularity": 120.0,
+        },
+    ]
+    try:
+        api.main.artifacts["vn_movies"] = sample_vn
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample_vn}
+
+        # Space vs hyphen in Spider-Man
+        res_sm = client.get("/movies?q=spider man&source=tmdb&limit=5")
+        assert res_sm.status_code == 200
+        assert [m["movie_id"] for m in res_sm.json()["movies"]] == [1000701]
+
+        # Space or hyphen vs middle-dot in WALL·E
+        for q in ("wall e", "wall-e"):
+            res_we = client.get("/movies", params={"q": q, "source": "tmdb", "limit": 5})
+            assert res_we.status_code == 200
+            assert [m["movie_id"] for m in res_we.json()["movies"]] == [1000702]
+
+        # Typo fallback matches Interstellar
+        res_typo = client.get("/movies?q=Interstelar&source=tmdb&limit=5")
+        assert res_typo.status_code == 200
+        assert [m["movie_id"] for m in res_typo.json()["movies"]] == [1000703]
+
+        # Punctuation-only query does not fall back to browse list
+        res_punct = client.get("/movies?q=!!!&source=tmdb&limit=5")
+        assert res_punct.status_code == 200
+        assert res_punct.json()["movies"] == []
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+
+
+def test_duplicate_favorite_ids_invariance_cold_start_and_new_releases():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    sample_vn = [
+        {
+            "movie_id": 1000801,
+            "tmdb_id": 801,
+            "title": "Mai (2024)",
+            "original_title": "Mai",
+            "english_title": "Mai",
+            "original_language": "vi",
+            "genres": ["Drama", "Romance"],
+            "tmdb_genres": ["Drama", "Romance"],
+            "release_status": "catalog",
+            "is_vietnamese": True,
+            "vote_average": 7.2,
+            "vote_count": 20,
+            "popularity": 2.5,
+        },
+        {
+            "movie_id": 1000802,
+            "tmdb_id": 802,
+            "title": "Good VN Romance (2023)",
+            "original_title": "Good VN Romance",
+            "english_title": "Good VN Romance",
+            "original_language": "vi",
+            "genres": ["Drama", "Romance"],
+            "tmdb_genres": ["Drama", "Romance"],
+            "release_status": "catalog",
+            "is_vietnamese": True,
+            "vote_average": 6.8,
+            "vote_count": 16,
+            "popularity": 1.5,
+        },
+        {
+            "movie_id": 1000803,
+            "tmdb_id": 803,
+            "title": "Bad Low-Vote VN Romance (2014)",
+            "original_title": "Bad Low-Vote VN Romance",
+            "english_title": "Bad Low-Vote VN Romance",
+            "original_language": "vi",
+            "genres": ["Drama", "Romance"],
+            "tmdb_genres": ["Drama", "Romance"],
+            "release_status": "catalog",
+            "is_vietnamese": True,
+            "vote_average": 3.6,
+            "vote_count": 4,
+            "popularity": 1.5,
+        },
+    ]
+    try:
+        api.main.artifacts["vn_movies"] = sample_vn
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample_vn}
+
+        # Cold-start deduplication invariance
+        cs_single = client.post(
+            "/recommend/cold-start",
+            json={"favorite_movie_ids": [1, 4], "k": 3, "model": "cluster"},
+        ).json()
+        cs_dup = client.post(
+            "/recommend/cold-start",
+            json={"favorite_movie_ids": [1, 1, 1, 4], "k": 3, "model": "cluster"},
+        ).json()
+        assert cs_single["predicted_cluster"] == cs_dup["predicted_cluster"]
+        assert [r["movie_id"] for r in cs_single["recommendations"]] == [
+            r["movie_id"] for r in cs_dup["recommendations"]
+        ]
+
+        # New-releases deduplication invariance + low-vote bad rating does not beat good rating
+        nr_single = client.get(
+            "/recommend/new-releases?category=all&k=5&favorite_movie_ids=1000801"
+        ).json()
+        nr_dup = client.get(
+            "/recommend/new-releases?category=all&k=5&favorite_movie_ids=1000801,1000801,1000801"
+        ).json()
+        assert nr_single["n_favorites_used"] == 1
+        assert nr_dup["n_favorites_used"] == 1
+        assert [r["movie_id"] for r in nr_single["recommendations"]] == [1000802, 1000803]
+        assert [r["movie_id"] for r in nr_dup["recommendations"]] == [1000802, 1000803]
+        assert api.main._tmdb_bayesian_quality(3.6, 4, "catalog") < 0.50
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+
+
+def test_unknown_user_recommendations_returns_404():
+    res = client.get("/users/999999/recommendations?k=5&model=cluster")
+    assert res.status_code == 404

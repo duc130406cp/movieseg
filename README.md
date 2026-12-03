@@ -5,14 +5,14 @@
 
 **MovieSeg** là hệ thống phân tích khán giả và gợi ý phim trên tập dữ liệu **MovieLens 1M** cho bài tập lớn môn **Khai phá và phân tích dữ liệu** (*Cluster-Aware Movie Recommendation on MovieLens*). Hệ thống được xây dựng theo kiến trúc Client-Server, kết hợp phân cụm người xem **K-Means**, khai phá luật kết hợp **FP-Growth** và các mô hình gợi ý từ **Matrix Factorization** đến **Neural Collaborative Filtering (PyTorch)** qua giao diện web trực quan và API tốc độ cao.
 
-> **Câu hỏi nghiên cứu trung tâm:** Phân cụm người dùng trước rồi gợi ý trong từng cụm có tốt hơn gợi ý trên toàn bộ dữ liệu không, và nhóm người xem nào được lợi nhất?
+> **Câu hỏi nghiên cứu trung tâm:** Phân cụm người dùng có giúp gợi ý phim tốt hơn không, nên dùng cụm theo cách nào (tách riêng từng cụm hay làm tín hiệu bổ sung), và nhóm người xem nào được lợi nhất?
 
 ## Tính năng chính
 
 - **Khám phá dữ liệu (EDA)**: Thống kê tập **MovieLens 1M** (`1,000,209` lượt đánh giá, `6,040` người dùng, `3,883` phim thuộc `18` thể loại), phân phối điểm 1–5 sao, top thể loại, hiện tượng long-tail, chỉ số Hopkins và kiểm định Chi-square theo nhân khẩu học.
 - **Phân khúc khán giả (RQ1)**: Phân cụm người xem theo vector sở thích thể loại chuẩn hóa L1 trên tập huấn luyện, đối chiếu K-Means / GMM / Agglomerative, trực quan hóa không gian PCA 2D tương tác theo từng cụm.
 - **Luật kết hợp FP-Growth (RQ2)**: Khai phá tập phim thường cùng nhận đánh giá tích cực (`>= 4.0` sao) trên toàn bộ dữ liệu và riêng từng cụm, hỗ trợ tra cứu theo cụm, mã phim, ngưỡng `Lift` và `Support`.
-- **Gợi ý phim cho người dùng mới & hiện có**: Hỗ trợ **Cold-Start** (chọn phim yêu thích để dự đoán cụm và nhận gợi ý ngay) lẫn tra cứu người dùng có sẵn, chọn mô hình đề xuất, hiển thị poster thật từ TMDB, điểm dự báo theo 4 ngưỡng màu, lý do giải thích và nút **Xem thêm 10 phim**.
+- **Gợi ý phim cho người dùng mới, hiện có và phim Việt / chiếu rạp (TMDB)**: Hỗ trợ **Cold-Start** (chọn phim MovieLens hoặc phim Việt/TMDB để dự đoán cụm và nhận gợi ý ngay) lẫn tra cứu người dùng có sẵn, chọn mô hình đề xuất, hiển thị poster thật từ TMDB, điểm dự báo theo 4 ngưỡng màu, lý do giải thích, nút **Xem thêm 10 phim** và khối **Phim Việt và phim chiếu rạp theo phân khúc** (`Tất cả · Đang chiếu · Sắp chiếu · Phim Việt`) chạy 100% offline từ bản chụp `vn_movies.json`.
 - **So sánh thực nghiệm 8 mô hình (RQ3)**: Đánh giá thống nhất `Baseline`, `MostPop`, `Item-CF`, `Global MF`, `Cluster-Aware MF`, `ClusterBias MF`, `ClusterPop` và `NCF (PyTorch)` qua 3 seed độc lập với đầy đủ `RMSE`, `MAE`, `P@10`, `R@10`, `NDCG@10`, `Coverage`, `Diversity`, `Novelty`.
 - **Giao diện Light / Dark mode**: Thiết kế phẳng gọn nhẹ, hỗ trợ chuyển đổi sáng/tối và đồng bộ trực tiếp với số liệu từ `models/artifacts/`.
 
@@ -59,9 +59,14 @@ movieseg/
 │   ├── tune_mf.py                    # Tinh chỉnh siêu tham số MF trên validation
 │   ├── tune_cluster.py               # Tinh chỉnh tham số theo cụm
 │   ├── rq3_tables.py                 # Xuất bảng đối chứng theo cụm & mức độ hoạt động
+│   ├── cold_start.py                 # Thí nghiệm Cold-Start người dùng mới (H5)
+│   ├── new_movies.py                 # Thí nghiệm phim mới ra rạp năm 2000 (H4)
+│   ├── latent_clusters.py            # Phân cụm không gian ẩn p_u & tương đồng q_i
 │   ├── train.py                      # Pipeline huấn luyện tổng
 │   ├── generate_v1_extras.py         # Sinh eda_stats.json, pca_sample.parquet
-│   └── fetch_posters.py              # Lấy URL poster phim từ TMDB API
+│   ├── fetch_posters.py              # Lấy URL poster phim từ TMDB API
+│   ├── fetch_tmdb.py                 # Lấy bản chụp phim Việt & chiếu rạp VN từ TMDB
+│   └── check_genre_mapping.py        # Kiểm tra ánh xạ thể loại TMDB -> MovieLens
 ├── data/                             # Dataset MovieLens 1M (raw & processed)
 ├── models/
 │   └── artifacts/                    # Artifacts mô hình đã huấn luyện sẵn (commit kèm repo)

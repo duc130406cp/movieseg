@@ -32,6 +32,72 @@ STATUS_PRIORITY = {
     "catalog": 2,
 }
 
+VN_THEATRICAL_RELEASE_TYPES = {2, 3}
+
+
+def extract_vn_theatrical_release_date(release_dates_payload: Mapping[str, Any]) -> Optional[str]:
+    """Return earliest VN theatrical release date (YYYY-MM-DD) for release types 2 or 3, or None."""
+    results = release_dates_payload.get("results") or []
+    vn_dates: List[str] = []
+    matched_theatrical = False
+    for entry in results:
+        if str(entry.get("iso_3166_1") or "").upper() != "VN":
+            continue
+        for rd in entry.get("release_dates") or []:
+            try:
+                rtype = int(rd.get("type") or 0)
+            except (TypeError, ValueError):
+                continue
+            if rtype in VN_THEATRICAL_RELEASE_TYPES:
+                matched_theatrical = True
+                raw_date = str(rd.get("release_date") or "").strip()[:10]
+                if len(raw_date) == 10 and raw_date[4] == "-" and raw_date[7] == "-":
+                    vn_dates.append(raw_date)
+    if not matched_theatrical:
+        return None
+    return min(vn_dates) if vn_dates else ""
+
+
+def _filter_vn_theatrical_releases(
+    session: requests.Session,
+    raw_items: Sequence[Mapping[str, Any]],
+    headers: Dict[str, str],
+    api_key: Optional[str],
+    label: str,
+) -> List[Dict[str, Any]]:
+    """Verify each candidate via /movie/{id}/release_dates and keep only VN theatrical releases (type 2 or 3)."""
+    verified: List[Dict[str, Any]] = []
+    dropped = 0
+    for item in raw_items:
+        tid = item.get("id")
+        if tid is None:
+            continue
+        poster_path = (item.get("poster_path") or "").strip()
+        ml_genres, _ = map_tmdb_genres(item.get("genre_ids") or [])
+        if not poster_path or not ml_genres:
+            continue
+        try:
+            payload = _request_json(
+                session,
+                f"/movie/{int(tid)}/release_dates",
+                headers=headers,
+                api_key=api_key,
+                params={},
+            )
+        except RuntimeError:
+            dropped += 1
+            continue
+        vn_date = extract_vn_theatrical_release_date(payload)
+        if vn_date is None:
+            dropped += 1
+            continue
+        updated = dict(item)
+        if vn_date:
+            updated["release_date"] = vn_date
+        verified.append(updated)
+    print(f"  {label} VN theatrical verified (type 2/3): {len(verified)} kept, {dropped} dropped", flush=True)
+    return verified
+
 
 def load_dotenv(env_path: Path = Path(".env")) -> None:
     """Load KEY=VALUE pairs from a `.env` file without overriding existing env vars."""
@@ -119,6 +185,7 @@ def normalize_tmdb_movie(
         return None
 
     original_language = str(raw.get("original_language") or "").strip().lower()
+    english_title = str(raw.get("english_title") or original_title).strip()
     overview = " ".join(str(raw.get("overview") or "").split())
     if len(overview) > 220:
         overview = overview[:217].rstrip() + "..."
@@ -128,6 +195,7 @@ def normalize_tmdb_movie(
         "tmdb_id": tmdb_id,
         "title": title,
         "original_title": original_title,
+        "english_title": english_title,
         "original_language": original_language,
         "genres": ml_genres,
         "tmdb_genres": tmdb_genres,
@@ -243,6 +311,17 @@ def merge_movie_records(
                     existing["release_status"] = status
                 if not existing["overview"] and normalized["overview"]:
                     existing["overview"] = normalized["overview"]
+                if (
+                    normalized.get("english_title")
+                    and (
+                        not existing.get("english_title")
+                        or (
+                            existing["english_title"] == existing["original_title"]
+                            and normalized["english_title"] != normalized["original_title"]
+                        )
+                    )
+                ):
+                    existing["english_title"] = normalized["english_title"]
                 if normalized["is_vietnamese"]:
                     existing["is_vietnamese"] = True
 
@@ -257,11 +336,44 @@ def merge_movie_records(
     return movies
 
 
+def _enrich_english_titles(
+    session: requests.Session,
+    movies: List[Dict[str, Any]],
+    headers: Dict[str, str],
+    api_key: Optional[str],
+) -> None:
+    """Populate `english_title` via TMDB /movie/{id}?language=en-US for non-English titles."""
+    enriched = 0
+    for movie in movies:
+        if str(movie.get("original_language") or "").lower() == "en":
+            movie["english_title"] = movie.get("original_title") or movie.get("title") or ""
+            continue
+        tid = movie.get("tmdb_id")
+        if tid is None:
+            continue
+        try:
+            detail = _request_json(
+                session,
+                f"/movie/{int(tid)}",
+                headers=headers,
+                api_key=api_key,
+                params={"language": "en-US"},
+            )
+            en_title = str(detail.get("title") or "").strip()
+            if en_title:
+                movie["english_title"] = en_title
+                enriched += 1
+        except RuntimeError:
+            continue
+    print(f"  Enriched english_title for {enriched} non-English movies", flush=True)
+
+
 def fetch_vn_movies(
     out_path: Path = Path("models/artifacts/vn_movies.json"),
     env_path: Path = Path(".env"),
     vn_limit: int = 450,
     theatrical_limit: int = 1000,
+    recent_theatrical_limit: int = 500,
     now_playing_max_pages: int = 10,
     upcoming_max_pages: int = 10,
 ) -> Dict[str, Any]:
@@ -280,6 +392,9 @@ def fetch_vn_movies(
             max_pages=now_playing_max_pages,
         )
         print(f"  now_playing raw: {len(now_playing_raw)}", flush=True)
+        now_playing_verified = _filter_vn_theatrical_releases(
+            session, now_playing_raw, headers=headers, api_key=api_key, label="now_playing"
+        )
 
         print("Fetching TMDB movie/upcoming (region=VN)...", flush=True)
         upcoming_raw = _fetch_paginated(
@@ -291,8 +406,13 @@ def fetch_vn_movies(
             max_pages=upcoming_max_pages,
         )
         print(f"  upcoming raw: {len(upcoming_raw)}", flush=True)
+        upcoming_verified = _filter_vn_theatrical_releases(
+            session, upcoming_raw, headers=headers, api_key=api_key, label="upcoming"
+        )
 
-        existing_ids = {int(m["id"]) for m in now_playing_raw + upcoming_raw if m.get("id") is not None}
+        existing_ids = {
+            int(m["id"]) for m in now_playing_verified + upcoming_verified if m.get("id") is not None
+        }
 
         print(f"Fetching top ~{vn_limit} Vietnamese movies (with_original_language=vi)...", flush=True)
         vn_raw = _fetch_paginated(
@@ -334,15 +454,40 @@ def fetch_vn_movies(
         )
         print(f"  theatrical 2001+ raw: {len(theatrical_raw)}", flush=True)
 
-    movies = merge_movie_records(
-        [
-            ("now_showing", now_playing_raw),
-            ("coming_soon", upcoming_raw),
-            ("catalog", vn_raw),
-            ("catalog", theatrical_raw),
-        ],
-        fetched_at=fetched_at,
-    )
+        existing_ids.update(int(m["id"]) for m in theatrical_raw if m.get("id") is not None)
+
+        print(f"Fetching top ~{recent_theatrical_limit} recent VN theatrical releases (2024-2026)...", flush=True)
+        recent_theatrical_raw = _fetch_paginated(
+            session,
+            "/discover/movie",
+            headers=headers,
+            api_key=api_key,
+            base_params={
+                "region": "VN",
+                "with_release_type": "2|3",
+                "release_date.gte": "2024-01-01",
+                "language": "vi-VN",
+                "include_adult": "false",
+                "sort_by": "popularity.desc",
+            },
+            max_pages=40,
+            target_valid=recent_theatrical_limit,
+            existing_ids=existing_ids,
+        )
+        print(f"  recent theatrical 2024-2026 raw: {len(recent_theatrical_raw)}", flush=True)
+
+        movies = merge_movie_records(
+            [
+                ("now_showing", now_playing_verified),
+                ("coming_soon", upcoming_verified),
+                ("catalog", vn_raw),
+                ("catalog", theatrical_raw),
+                ("catalog", recent_theatrical_raw),
+            ],
+            fetched_at=fetched_at,
+        )
+        print("Enriching english_title for non-English movies...", flush=True)
+        _enrich_english_titles(session, movies, headers=headers, api_key=api_key)
 
     counts_by_status = {
         status: sum(1 for m in movies if m["release_status"] == status)
@@ -354,6 +499,7 @@ def fetch_vn_movies(
         "meta": {
             "source": "tmdb",
             "region": "VN",
+            "vn_theatrical_verified": True,
             "fetched_at": fetched_at,
             "n_movies": len(movies),
             "counts_by_status": counts_by_status,
