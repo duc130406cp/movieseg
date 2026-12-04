@@ -1,6 +1,6 @@
 """RQ3 tables: model quality per user cluster and per user activity level.
 
-Run:  python -m src.rq3_tables --model-dir models/v2 --out results
+Run:  python -m src.rq3_tables --model-dir models/artifacts --out results
 
 Inputs (nothing is trained, nothing is selected):
   * <model-dir>/per_user_metrics.parquet and metrics.json from the latest src.train run (test split,
@@ -189,7 +189,7 @@ def group_diff_table(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="RQ3 tables by user cluster and activity level.")
-    parser.add_argument("--model-dir", type=Path, default=Path("models/v2"))
+    parser.add_argument("--model-dir", type=Path, default=Path("models/artifacts"))
     parser.add_argument("--out", type=Path, default=Path("results"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))

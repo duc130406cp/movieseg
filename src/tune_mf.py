@@ -440,7 +440,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Tune Global MF on the validation split.")
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--out", type=Path, default=Path("models/v2"))
+    parser.add_argument("--out", type=Path, default=Path("models/artifacts"))
     parser.add_argument(
         "--stages", default=",".join(ALL_STAGES),
         help=f"Comma-separated subset of {','.join(ALL_STAGES)} (run in this order).",
