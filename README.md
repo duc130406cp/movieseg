@@ -114,6 +114,9 @@ python -m src.tune_mf --out models/artifacts
 python -m src.tune_cluster --out models/artifacts
 python -m src.train --out models/artifacts --mf-config models/artifacts/tuning.json
 python -m src.ncf --train --out models/artifacts --device auto
+python -m src.rq3_tables --model-dir models/artifacts --out results
+python -m src.cold_start --out results
+python -m src.new_movies --out results
 python -m src.generate_v1_extras --out models/artifacts
 ```
 
