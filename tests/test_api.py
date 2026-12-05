@@ -956,3 +956,112 @@ def test_duplicate_favorite_ids_invariance_cold_start_and_new_releases():
 def test_unknown_user_recommendations_returns_404():
     res = client.get("/users/999999/recommendations?k=5&model=cluster")
     assert res.status_code == 404
+
+
+# ---------------------------------------------------------------- MMR re-ranking (mmr_lambda)
+def _conan_catalog():
+    sample = []
+    for i in range(12):
+        is_conan = i < 4
+        sample.append({
+            "movie_id": 1_000_900 + i,
+            "tmdb_id": 900 + i,
+            "title": f"Thám Tử Lừng Danh Conan: Vụ Án Số {i} (2025)" if is_conan else f"Phim Khác Số {i} (2025)",
+            "original_title": f"Conan {i}" if is_conan else f"Other {i}",
+            "genres": ["Animation", "Crime"] if is_conan else (["Comedy"] if i % 2 else ["Action", "Adventure"]),
+            "tmdb_genres": ["Animation", "Mystery"] if is_conan else ["Comedy"],
+            "release_date": "2025-04-01",
+            "release_status": "now_showing",
+            "is_vietnamese": False,
+            "original_language": "ja" if is_conan else "en",
+            "overview": "Conan detective mystery case" if is_conan else f"different story number {i}",
+            "vote_average": 8.0 - 0.1 * i,
+            "vote_count": 1000 - 10 * i,
+            "popularity": 100.0 - i,
+            "source": "tmdb",
+        })
+    return sample
+
+
+@pytest.mark.parametrize("bad", ["-0.1", "1.5", "abc"])
+def test_mmr_lambda_out_of_range_returns_422(bad):
+    assert client.get(f"/users/1/recommendations?k=5&model=cluster&mmr_lambda={bad}").status_code == 422
+    assert client.get(f"/recommend/new-releases?k=5&mmr_lambda={bad}").status_code == 422
+    payload = {"favorite_movie_ids": [1, 2], "k": 3, "mmr_lambda": bad}
+    assert client.post("/recommend/cold-start", json=payload).status_code == 422
+
+
+def test_mmr_lambda_one_equals_default_on_all_endpoints():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    try:
+        sample = _conan_catalog()
+        api.main.artifacts["vn_movies"] = sample
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample}
+        pairs = [
+            (client.get("/users/1/recommendations?k=5&model=cluster"),
+             client.get("/users/1/recommendations?k=5&model=cluster&mmr_lambda=1.0")),
+            (client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 2], "k": 3}),
+             client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 2], "k": 3, "mmr_lambda": 1.0})),
+            (client.get("/recommend/new-releases?k=5"),
+             client.get("/recommend/new-releases?k=5&mmr_lambda=1")),
+            (client.get("/recommend/new-releases?k=5&favorite_movie_ids=1000900"),
+             client.get("/recommend/new-releases?k=5&favorite_movie_ids=1000900&mmr_lambda=1.0")),
+        ]
+        for default, explicit in pairs:
+            assert default.status_code == explicit.status_code == 200
+            assert default.json() == explicit.json()
+            assert default.json()["mmr_lambda"] == 1.0
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+
+
+def test_mmr_lambda_055_keeps_k_and_excludes_watched():
+    prev_itemcf = api.main.artifacts.get("itemcf_model")
+
+    class HistoryDummyModel(DummyModel):
+        def __init__(self, items, user_ratings):
+            super().__init__(items)
+            self.user_ratings = user_ratings
+
+    try:
+        items = sorted(api.main.artifacts["movies_dict"])[:60]
+        watched = items[:2]
+        k = min(5, len(items) - len(watched))
+        api.main.artifacts["itemcf_model"] = HistoryDummyModel(items, {1: {watched[0]: 5.0, watched[1]: 2.0}})
+        res = client.get(f"/users/1/recommendations?k={k}&model=itemcf&mmr_lambda=0.55")
+        assert res.status_code == 200
+        body = res.json()
+        rec_ids = [r["movie_id"] for r in body["recommendations"]]
+        assert len(rec_ids) == k == len(set(rec_ids))
+        assert not set(rec_ids) & set(watched)
+        assert body["mmr_lambda"] == pytest.approx(0.55)
+    finally:
+        api.main.artifacts["itemcf_model"] = prev_itemcf
+
+    res_cs = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 2], "k": 3, "mmr_lambda": 0.55})
+    assert res_cs.status_code == 200
+    cs_ids = [r["movie_id"] for r in res_cs.json()["recommendations"]]
+    assert len(cs_ids) == 3 == len(set(cs_ids)) and not {1, 2} & set(cs_ids)
+
+
+def test_mmr_new_releases_diversifies_series_per_block():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    try:
+        sample = _conan_catalog()
+        api.main.artifacts["vn_movies"] = sample
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample}
+        url = "/recommend/new-releases?k=3&category=all&favorite_movie_ids=1000900"
+        base = client.get(url).json()["recommendations"]
+        diverse = client.get(url + "&mmr_lambda=0.3").json()["recommendations"]
+        n_conan = lambda recs: sum("Conan" in r["title"] for r in recs)
+        assert n_conan(base) == 3                       # the 3 other Conan films fill the top-3
+        assert n_conan(diverse) < 3 and len(diverse) == 3
+        assert 1000900 not in {r["movie_id"] for r in diverse}
+        assert all(r["source"] == "tmdb" for r in diverse)
+        assert api.main._tmdb_sim_branch() in {"embedding", "tfidf_overview", "genre_only"}
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
