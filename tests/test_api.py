@@ -1065,3 +1065,112 @@ def test_mmr_new_releases_diversifies_series_per_block():
     finally:
         api.main.artifacts["vn_movies"] = prev_vn
         api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+
+
+def test_mmr_new_releases_caps_harry_potter_conan_and_localized_series_at_075():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    sample = []
+    hp_titles = [
+        ("Harry Potter và Hòn Đá Phù Thủy (2001)", "Harry Potter and the Philosopher's Stone"),
+        ("Harry Potter và Căn Phòng Bí Mật (2002)", "Harry Potter and the Chamber of Secrets"),
+        ("Harry Potter và Tù Nhân Azkaban (2004)", "Harry Potter and the Prisoner of Azkaban"),
+        ("Harry Potter và Chiếc Cốc Lửa (2005)", "Harry Potter and the Goblet of Fire"),
+        ("Harry Potter và Mệnh Lệnh Phượng Hoàng (2007)", "Harry Potter and the Order of the Phoenix"),
+    ]
+    kfp_titles = [
+        ("Kung Fu Gấu Trúc (2008)", "Kung Fu Panda"),
+        ("Kung Fu Gấu Trúc 2 (2011)", "Kung Fu Panda 2"),
+        ("Kung Fu Panda 3 (2016)", "Kung Fu Panda 3"),
+        ("Kung Fu Panda 4 (2024)", "Kung Fu Panda 4"),
+    ]
+    for i, (t, ot) in enumerate(hp_titles):
+        sample.append({
+            "movie_id": 1_001_000 + i,
+            "tmdb_id": 1000 + i,
+            "title": t,
+            "original_title": ot,
+            "genres": ["Adventure", "Fantasy"],
+            "release_date": "2010-01-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "original_language": "en",
+            "overview": "Harry Potter Hogwarts wizard magic school adventure",
+            "vote_average": 8.5 - 0.05 * i,
+            "vote_count": 5000,
+            "popularity": 100.0 - i,
+            "source": "tmdb",
+        })
+    for i, (t, ot) in enumerate(kfp_titles):
+        sample.append({
+            "movie_id": 1_001_100 + i,
+            "tmdb_id": 1100 + i,
+            "title": t,
+            "original_title": ot,
+            "genres": ["Animation", "Comedy", "Action"],
+            "release_date": "2015-01-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "original_language": "en",
+            "overview": "Po dragon warrior kung fu master panda valley",
+            "vote_average": 8.2 - 0.05 * i,
+            "vote_count": 4000,
+            "popularity": 90.0 - i,
+            "source": "tmdb",
+        })
+    for i in range(12):
+        tag = chr(ord("A") + i)
+        sample.append({
+            "movie_id": 1_001_200 + i,
+            "tmdb_id": 1200 + i,
+            "title": f"Standalone {tag} Film (2024)",
+            "original_title": f"Standalone {tag} Film",
+            "genres": ["Drama"] if i % 2 else ["Sci-Fi", "Thriller"],
+            "release_date": "2024-01-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "original_language": "en",
+            "overview": f"unique plot number {i} unrelated story",
+            "vote_average": 7.0,
+            "vote_count": 800,
+            "popularity": 40.0 - i,
+            "source": "tmdb",
+        })
+    try:
+        api.main.artifacts["vn_movies"] = sample
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample}
+
+        # Harry Potter: 4 remaining parts in catalog -> capped to <= 2 at lambda = 0.75 & 0.55
+        for lam in (0.75, 0.55):
+            recs_hp = client.get(
+                f"/recommend/new-releases?k=10&category=all&favorite_movie_ids=1001000&mmr_lambda={lam}"
+            ).json()["recommendations"]
+            assert len(recs_hp) == 10
+            assert sum("Harry Potter" in r["title"] for r in recs_hp) <= 2
+
+        # Kung Fu Panda: localized "Kung Fu Gấu Trúc" + "Kung Fu Panda" linked via original_title -> <= 2 at 0.75
+        recs_kfp = client.get(
+            "/recommend/new-releases?k=10&category=all&favorite_movie_ids=1001100&mmr_lambda=0.75"
+        ).json()["recommendations"]
+        assert len(recs_kfp) == 10
+        assert sum("Kung Fu" in r["title"] for r in recs_kfp) <= 2
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
+
+
+def test_mmr_boundary_zero_nan_inf_empty_and_duplicate_favorites():
+    assert client.get("/users/1/recommendations?k=5&mmr_lambda=nan").status_code == 422
+    assert client.get("/users/1/recommendations?k=5&mmr_lambda=inf").status_code == 422
+    assert client.get("/recommend/new-releases?k=5&mmr_lambda=nan").status_code == 422
+
+    base = client.get("/users/1/recommendations?k=5&model=cluster&mmr_lambda=1.0").json()["recommendations"]
+    zero = client.get("/users/1/recommendations?k=5&model=cluster&mmr_lambda=0.0").json()["recommendations"]
+    assert len(zero) == 5 and zero[0]["movie_id"] == base[0]["movie_id"]
+
+    empty_cs = client.post("/recommend/cold-start", json={"favorite_movie_ids": [], "k": 5, "mmr_lambda": 0.55})
+    assert empty_cs.status_code == 200 and len(empty_cs.json()["recommendations"]) == 5
+
+    dup_a = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 2], "k": 5, "mmr_lambda": 0.55}).json()
+    dup_b = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 1, 2, 2], "k": 5, "mmr_lambda": 0.55}).json()
+    assert [r["movie_id"] for r in dup_a["recommendations"]] == [r["movie_id"] for r in dup_b["recommendations"]]

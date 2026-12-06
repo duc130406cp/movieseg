@@ -21,15 +21,19 @@ import numpy as np
 
 MIN_CANDIDATES = 40
 SERIES_PENALTY = 0.25
+SERIES_CAP_MAX_LAMBDA = 0.75
+DEFAULT_MAX_PER_SERIES = 2
 ML_WEIGHTS = (0.65, 0.35)       # (latent factors, genre)
 TMDB_WEIGHTS = (0.75, 0.25)     # (embedding / TF-IDF, genre)
 
 SimInput = Union[np.ndarray, Callable[[List[Hashable]], np.ndarray]]
+SeriesKeyItem = Union[Optional[str], Sequence[Optional[str]]]
 
 _YEAR_RE = re.compile(r"\s*\((?:19|20)\d{2}\)\s*$")
 _ARTICLE_RE = re.compile(r",\s*(the|a|an|l'|le|la|les|il|el|der|die|das)$")
 _ROMAN_RE = re.compile(r"^(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})$")      # i .. xxxix
 _PART_WORDS = {"part", "chapter", "episode", "vol", "vol.", "volume", "phần", "tập"}
+_SUBTITLE_CONN_RE = re.compile(r"\s+(?:và|and the)\s+")
 
 
 def _is_sequel_number(token: str) -> bool:
@@ -51,6 +55,11 @@ def series_key(title: str) -> Optional[str]:
         if pos > 0:
             s = s[:pos]
     s = _ARTICLE_RE.sub("", s.strip()).strip()
+    conn_match = _SUBTITLE_CONN_RE.search(s)
+    if conn_match:
+        prefix = s[: conn_match.start()].strip()
+        if len(prefix.split()) >= 2 and len(prefix) >= 10:
+            s = prefix
     tokens = re.sub(r"[\s\-–—,.]+$", "", s).split()
     while len(tokens) > 1 and _is_sequel_number(tokens[-1]):
         tokens.pop()
@@ -64,13 +73,25 @@ def series_key(title: str) -> Optional[str]:
     return None
 
 
-def series_matrix(keys: Sequence[Optional[str]]) -> np.ndarray:
-    """Boolean matrix: same non-empty series key (diagonal False)."""
+def _iter_series_keys(item: SeriesKeyItem) -> List[str]:
+    if item is None:
+        return []
+    if isinstance(item, str):
+        return [item] if item else []
+    return [k for k in item if isinstance(k, str) and k]
+
+
+def series_matrix(keys: Sequence[SeriesKeyItem]) -> np.ndarray:
+    """Boolean matrix: items share at least one non-empty series key (diagonal False).
+
+    Each entry may be a single ``Optional[str]`` key or a sequence of keys (e.g. from both
+    localised ``title`` and ``original_title``).
+    """
     n = len(keys)
     same = np.zeros((n, n), dtype=bool)
     groups: Dict[str, List[int]] = {}
-    for i, key in enumerate(keys):
-        if key:
+    for i, item in enumerate(keys):
+        for key in _iter_series_keys(item):
             groups.setdefault(key, []).append(i)
     for idx in groups.values():
         if len(idx) > 1:
@@ -105,7 +126,7 @@ def blend_similarity(
     has_content: Optional[np.ndarray],
     genres: np.ndarray,
     weights: Sequence[float],
-    keys: Optional[Sequence[Optional[str]]] = None,
+    keys: Optional[Sequence[SeriesKeyItem]] = None,
     series_penalty: float = SERIES_PENALTY,
 ) -> np.ndarray:
     """w_c * max(0, cos(content)) + w_g * cos(genre) for pairs where both items have content,
@@ -155,16 +176,22 @@ def mmr_rerank(
     k: int,
     lam: float,
     pool_size: Optional[int] = None,
+    same_series: Optional[SimInput] = None,
+    max_per_series: Optional[int] = None,
 ) -> List[Hashable]:
     """MMR re-ranking of ``candidate_ids``.
 
     ``relevance``: one score per candidate (higher = better) or None for rank-based relevance.
     ``sim``: a square matrix aligned with ``candidate_ids`` or a function mapping the list of pool
-    ids to their square similarity matrix. Returns at most k distinct ids; lam = 1 returns the top-k
-    in the original order.
+    ids to their square similarity matrix. When ``same_series`` and ``max_per_series`` (>= 1) are
+    provided with ``lam < 1``, candidates whose series already appears ``max_per_series`` times are
+    deferred behind uncapped candidates (falling back if needed so up to k items are still returned).
+    Returns at most k distinct ids; lam = 1 returns the top-k in the original order.
     """
     if not 0.0 <= lam <= 1.0:
         raise ValueError(f"lam must be in [0, 1], got {lam}")
+    if max_per_series is not None and int(max_per_series) < 1:
+        raise ValueError(f"max_per_series must be >= 1, got {max_per_series}")
     ids = list(candidate_ids)
     n_all = len(ids)
     if relevance is None:
@@ -189,14 +216,31 @@ def mmr_rerank(
     else:
         matrix = np.asarray(sim, dtype=float)[np.ix_(pool, pool)]
 
+    series_mat: Optional[np.ndarray] = None
+    cap = int(max_per_series) if (max_per_series is not None and same_series is not None) else None
+    if cap is not None:
+        if callable(same_series):
+            series_mat = np.asarray(same_series(pool_ids), dtype=bool)
+        else:
+            series_mat = np.asarray(same_series, dtype=bool)[np.ix_(pool, pool)]
+        np.fill_diagonal(series_mat, False)
+
     selected: List[int] = []
     max_sim = np.zeros(m)
+    same_selected = np.zeros(m, dtype=int)
     available = np.ones(m, dtype=bool)
     for _ in range(k):
         score = lam * r - (1.0 - lam) * max_sim
-        score[~available] = -np.inf
+        if cap is not None:
+            eligible = available & (same_selected < cap)
+            mask = eligible if eligible.any() else available
+        else:
+            mask = available
+        score[~mask] = -np.inf
         best = int(np.argmax(score))                       # first max -> original order on ties
         selected.append(best)
         available[best] = False
         max_sim = np.maximum(max_sim, matrix[best])
+        if series_mat is not None:
+            same_selected += series_mat[best].astype(int)
     return [pool_ids[i] for i in selected]
