@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 from src.itemcf import ItemBasedCF
 from src.recsys import evaluate
+from src.train import fit_and_evaluate_itemcf
 
 
 def test_item_cf_basic_fit_and_predict():
@@ -112,3 +113,44 @@ def test_item_cf_evaluation_compatibility():
     assert "P@2" in metrics
     assert "R@2" in metrics
     assert "NDCG@2" in metrics
+
+
+def test_fit_and_evaluate_itemcf_timing_and_per_user():
+    train = pd.DataFrame(
+        [
+            (1, 1, 5.0),
+            (1, 2, 4.0),
+            (2, 1, 5.0),
+            (2, 3, 4.0),
+            (3, 2, 4.0),
+            (3, 3, 5.0),
+        ],
+        columns=["user_id", "movie_id", "rating"],
+    )
+    test = pd.DataFrame(
+        [
+            (1, 3, 5.0),
+            (2, 2, 4.0),
+            (3, 1, 4.0),
+        ],
+        columns=["user_id", "movie_id", "rating"],
+    )
+    genres = {1: {"Action"}, 2: {"Comedy"}, 3: {"Action"}}
+
+    model, metrics, timing, per_user = fit_and_evaluate_itemcf(
+        train=train,
+        exclusions=train,
+        test=test,
+        movie_genres=genres,
+        return_per_user=True,
+    )
+
+    assert isinstance(model, ItemBasedCF)
+    assert "RMSE" in metrics and "NDCG@10" in metrics
+    assert timing["deterministic"] is True
+    assert timing["fit_count"] == 1
+    assert timing["evaluation_count"] == 1
+    assert timing["fit_seconds"] >= 0.0
+    assert timing["evaluation_seconds"] >= 0.0
+    assert timing["model_seeds"] == [0, 1, 2]
+    assert len(per_user) == 3

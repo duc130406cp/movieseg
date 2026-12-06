@@ -15,6 +15,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from src.preprocessing import load_raw_movielens_metadata
 from src.recsys import evaluate
+from src.significance import write_significance
 
 MODEL_SEEDS = (0, 1, 2)
 
@@ -434,7 +435,7 @@ def _aggregate_runs(runs: List[Dict[str, float]]) -> Dict[str, Dict[str, float]]
 def run_ncf_pipeline(
     data_dir: Path = Path("data/raw/ml-1m"),
     processed_dir: Path = Path("data/processed"),
-    output_dir: Path = Path("models/v2"),
+    output_dir: Path = Path("models/artifacts"),
     n_factors: int = 32,
     hidden_layers: Sequence[int] = (128, 64),
     dropout: float = 0.2,
@@ -531,9 +532,25 @@ def run_ncf_pipeline(
     if pu_path.exists():
         existing_pu = pd.read_parquet(pu_path)
         existing_pu = existing_pu[existing_pu["model"] != "ncf"]
-        pd.concat([existing_pu, ncf_pu], ignore_index=True).to_parquet(pu_path, index=False)
+        combined_pu = pd.concat([existing_pu, ncf_pu], ignore_index=True)
     else:
-        ncf_pu.to_parquet(pu_path, index=False)
+        combined_pu = ncf_pu
+    combined_pu.to_parquet(pu_path, index=False)
+
+    sig_path = output_dir / "significance.json"
+    if sig_path.exists() or any(m in set(combined_pu["model"]) for m in ("most_popular", "global_mf")):
+        extra_meta: Dict[str, Any] = {
+            "split": "test",
+            "exclusion": "train + val",
+            "popularity": "train",
+            "deterministic_models_repeated_per_seed": ["itemcf", "most_popular"],
+        }
+        if sig_path.exists():
+            prev_meta = json.loads(sig_path.read_text(encoding="utf-8")).get("meta", {})
+            for key in ("split", "exclusion", "popularity", "deterministic_models_repeated_per_seed"):
+                if key in prev_meta:
+                    extra_meta[key] = prev_meta[key]
+        write_significance(combined_pu, sig_path, extra_meta=extra_meta)
 
     timing_payload = {
         "device": str(resolve_device(device)),
@@ -557,7 +574,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train or smoke-test NCF.")
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--out", type=Path, default=Path("models/v2"))
+    parser.add_argument("--out", type=Path, default=Path("models/artifacts"))
     parser.add_argument("--batch-size", type=int, default=4096)
     parser.add_argument("--n-factors", type=int, choices=(32, 64), default=32)
     parser.add_argument("--max-epochs", type=int, default=25)

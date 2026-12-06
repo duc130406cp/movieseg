@@ -9,7 +9,8 @@
       "global_mf",
       "cluster_aware_mf",
       "cluster_bias_mf",
-      "cluster_popularity"
+      "cluster_popularity",
+      "ncf"
     ],
     "seeds": [
       0,
@@ -32,8 +33,8 @@
     "ci": "95% percentile bootstrap of the mean difference, resampling users, 1000 resamples, seed 42",
     "multiple_testing": "Holm step-down within each comparison group (vs_<reference>: all models x metrics)",
     "alpha": 0.05,
-    "scipy_version": "1.17.1",
-    "created_at": "2026-11-29T12:45:25",
+    "scipy_version": "1.18.1",
+    "created_at": "2026-12-06T21:59:02",
     "split": "test",
     "exclusion": "train + val",
     "popularity": "train",
@@ -439,6 +440,72 @@
         "p_value": 7.148893606796201e-114,
         "p_holm": 2.1446680820388604e-113,
         "significant_holm": true
+      },
+      {
+        "model": "ncf",
+        "reference": "most_popular",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.045532103484571484,
+        "reference_mean": 0.1529001163370451,
+        "mean_diff": -0.10736801285247356,
+        "median_diff": -0.06666666666666668,
+        "ci95_mean_diff": [
+          -0.1112970195557033,
+          -0.1034783391501856
+        ],
+        "frac_better": 0.09074289513046369,
+        "frac_worse": 0.5735416320425462,
+        "frac_tied": 0.3357154728269902,
+        "rank_biserial": -0.8792702580962736,
+        "wilcoxon_statistic": 1585235.5,
+        "p_value": 0.0,
+        "p_holm": 0.0,
+        "significant_holm": true
+      },
+      {
+        "model": "ncf",
+        "reference": "most_popular",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.026341088526882987,
+        "reference_mean": 0.09206491602256538,
+        "mean_diff": -0.06572382749568238,
+        "median_diff": -0.033639143730886854,
+        "ci95_mean_diff": [
+          -0.06870910633874125,
+          -0.06287859344713759
+        ],
+        "frac_better": 0.09074289513046369,
+        "frac_worse": 0.5710486953631377,
+        "frac_tied": 0.3382084095063985,
+        "rank_biserial": -0.8060331244554803,
+        "wilcoxon_statistic": 1880203.5,
+        "p_value": 0.0,
+        "p_holm": 0.0,
+        "significant_holm": true
+      },
+      {
+        "model": "ncf",
+        "reference": "most_popular",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.049855347968973174,
+        "reference_mean": 0.17841682840350848,
+        "mean_diff": -0.12856148043453527,
+        "median_diff": -0.07336392209936005,
+        "ci95_mean_diff": [
+          -0.13334469883072736,
+          -0.12407384195077063
+        ],
+        "frac_better": 0.11450889147415656,
+        "frac_worse": 0.5750373940501912,
+        "frac_tied": 0.31045371447565234,
+        "rank_biserial": -0.8348781387299016,
+        "wilcoxon_statistic": 1997833.5,
+        "p_value": 0.0,
+        "p_holm": 0.0,
+        "significant_holm": true
       }
     ],
     "vs_global_mf": [
@@ -460,8 +527,8 @@
         "frac_tied": 0.3446900448728602,
         "rank_biserial": -0.5716468551092417,
         "wilcoxon_statistic": 3459360.5,
-        "p_value": 3.9654275645154556e-257,
-        "p_holm": 4.7585130774185464e-256,
+        "p_value": 3.965427564515455e-257,
+        "p_holm": 5.948141346773182e-256,
         "significant_holm": true
       },
       {
@@ -483,7 +550,7 @@
         "rank_biserial": -0.4912024257943488,
         "wilcoxon_statistic": 3752131.5,
         "p_value": 5.106228720265001e-224,
-        "p_holm": 5.106228720265001e-223,
+        "p_holm": 5.6168515922915004e-223,
         "significant_holm": true
       },
       {
@@ -505,7 +572,7 @@
         "rank_biserial": -0.593500749813247,
         "wilcoxon_statistic": 3406019.5,
         "p_value": 7.612383769978128e-274,
-        "p_holm": 1.065733727796938e-272,
+        "p_holm": 1.2941052408962817e-272,
         "significant_holm": true
       },
       {
@@ -549,7 +616,7 @@
         "rank_biserial": 0.6162106643263315,
         "wilcoxon_statistic": 3652173.0,
         "p_value": 2.4640729000267185e-261,
-        "p_holm": 3.203294770034734e-260,
+        "p_holm": 3.9425166400427496e-260,
         "significant_holm": true
       },
       {
@@ -571,7 +638,7 @@
         "rank_biserial": 0.6206082749531282,
         "wilcoxon_statistic": 3940705.0,
         "p_value": 3.731752566966118e-250,
-        "p_holm": 4.10492782366273e-249,
+        "p_holm": 5.224453593752565e-249,
         "significant_holm": true
       },
       {
@@ -836,6 +903,72 @@
         "wilcoxon_statistic": 2740063.5,
         "p_value": 0.0,
         "p_holm": 0.0,
+        "significant_holm": true
+      },
+      {
+        "model": "ncf",
+        "reference": "global_mf",
+        "metric": "P@10",
+        "n_users": 6017,
+        "model_mean": 0.045532103484571484,
+        "reference_mean": 0.08334164312226469,
+        "mean_diff": -0.0378095396376932,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.040086421804886155,
+          -0.035310647609550716
+        ],
+        "frac_better": 0.1452551105201928,
+        "frac_worse": 0.45903274056838955,
+        "frac_tied": 0.39571214891141765,
+        "rank_biserial": -0.592892902157964,
+        "wilcoxon_statistic": 3426903.5,
+        "p_value": 2.1294140261775804e-228,
+        "p_holm": 2.5552968314130965e-227,
+        "significant_holm": true
+      },
+      {
+        "model": "ncf",
+        "reference": "global_mf",
+        "metric": "R@10",
+        "n_users": 6017,
+        "model_mean": 0.026341088526882987,
+        "reference_mean": 0.04518053235091392,
+        "mean_diff": -0.018839443824030935,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.02054298539193329,
+          -0.017188685691855752
+        ],
+        "frac_better": 0.14492271896293835,
+        "frac_worse": 0.45903274056838955,
+        "frac_tied": 0.3960445404686721,
+        "rank_biserial": -0.5403577249558843,
+        "wilcoxon_statistic": 3595897.5,
+        "p_value": 4.5418720942965474e-210,
+        "p_holm": 4.5418720942965475e-209,
+        "significant_holm": true
+      },
+      {
+        "model": "ncf",
+        "reference": "global_mf",
+        "metric": "NDCG@10",
+        "n_users": 6017,
+        "model_mean": 0.049855347968973174,
+        "reference_mean": 0.09709444734773434,
+        "mean_diff": -0.047239099378761175,
+        "median_diff": 0.0,
+        "ci95_mean_diff": [
+          -0.05006895880385065,
+          -0.04442632458582408
+        ],
+        "frac_better": 0.1643676250623234,
+        "frac_worse": 0.49891972743892304,
+        "frac_tied": 0.3367126474987535,
+        "rank_biserial": -0.5975225319092206,
+        "wilcoxon_statistic": 3606789.0,
+        "p_value": 3.675554021762887e-245,
+        "p_holm": 4.7782202282917535e-244,
         "significant_holm": true
       }
     ]

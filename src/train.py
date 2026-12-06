@@ -412,7 +412,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train MovieLens recommendation models.")
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--out", type=Path, default=Path("models/v1"))
+    parser.add_argument("--out", type=Path, default=Path("models/artifacts"))
     parser.add_argument("--k-clusters", type=int, default=5)
     parser.add_argument("--itemcf-only", action="store_true", help="Fit/evaluate Item-CF and preserve other model results.")
     parser.add_argument(
