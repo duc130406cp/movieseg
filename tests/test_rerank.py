@@ -9,6 +9,7 @@ from src.rerank import (
     mmr_rerank,
     normalize_relevance,
     series_key,
+    series_matrix,
 )
 
 STAR_WARS = {
@@ -131,3 +132,63 @@ def test_blend_similarity_rules():
     assert np.allclose(np.diag(sim_s), 1.0)
     assert intra_list_diversity([0, 1], sim_s[:2, :2]) == pytest.approx(0.40)
     assert intra_list_diversity([0], sim_s[:1, :1]) == 0.0
+
+
+def test_series_key_vietnamese_and_english_connectors():
+    hp_titles = [
+        "Harry Potter và Hòn Đá Phù Thủy (2001)",
+        "Harry Potter và Tù Nhân Azkaban (2022)",
+        "Harry Potter và Bảo Bối Tử Thần: Phần 1 (2010)",
+        "Harry Potter and the Philosopher's Stone (2001)",
+    ]
+    assert {series_key(t) for t in hp_titles} == {"harry potter"}
+    assert series_key("Indiana Jones and the Last Crusade (1989)") == "indiana jones"
+    assert series_key("Indiana Jones and the Temple of Doom (1984)") == "indiana jones"
+    # Generic short 2-word Vietnamese noun ("người đẹp", len 9 < 10) must not collapse unrelated films
+    assert series_key("Người Đẹp và Quái Vật (2017)") != series_key("Người Đẹp và Thủy Quái (2018)")
+
+
+def test_series_matrix_multi_key_matches_original_title():
+    pairs = [
+        (series_key("Kung Fu Gấu Trúc (2008)"), series_key("Kung Fu Panda (2008)")),
+        (series_key("Kung Fu Gấu Trúc 2 (2011)"), series_key("Kung Fu Panda 2 (2011)")),
+        (series_key("Kung Fu Panda 3 (2016)"), series_key("Kung Fu Panda 3 (2016)")),
+        (series_key("Kẻ Trộm Mặt Trăng (2010)"), series_key("Despicable Me (2010)")),
+        (series_key("Kẻ Cắp Mặt Trăng 3 (2017)"), series_key("Despicable Me 3 (2017)")),
+        (series_key("Heat (1995)"), series_key("Heat (1995)")),
+    ]
+    mat = series_matrix(pairs)
+    assert mat[0, 2] and mat[1, 2] and mat[0, 1]            # all Kung Fu Panda films linked
+    assert mat[3, 4] and not mat[0, 3]                      # Despicable Me linked, separate from KFP
+    assert not mat[5].any()                                 # short title stays unlinked
+    assert not np.diag(mat).any()
+
+
+def test_mmr_soft_series_cap_enforces_limit_and_falls_back():
+    # 5 same-series items with huge relevance gap over 10 unrelated items
+    ids = [f"sw_{i}" for i in range(5)] + [f"other_{i}" for i in range(10)]
+    rel = np.array([10.0, 9.9, 9.8, 9.7, 9.6] + list(np.linspace(1.0, 0.1, 10)))
+    keys = ["star wars"] * 5 + [None] * 10
+    same = series_matrix(keys)
+    sim = np.eye(len(ids)) + 0.8 * same
+    sim = np.clip(sim, 0.0, 1.0)
+
+    # At lam = 1.0 cap is inactive (original top-10 preserved)
+    out_one = mmr_rerank(ids, rel, sim, 10, 1.0, same_series=same, max_per_series=2)
+    assert sum(x.startswith("sw_") for x in out_one) == 5
+
+    # At lam = 0.75 and 0.55 soft cap limits same-series to 2 while keeping #1; at lam = 0.0 pure diversity picks 1
+    for lam in (0.75, 0.55, 0.0):
+        out = mmr_rerank(ids, rel, sim, 10, lam, same_series=same, max_per_series=2)
+        assert len(out) == 10 and len(set(out)) == 10
+        assert out[0] == "sw_0"
+        assert sum(x.startswith("sw_") for x in out) <= 2
+        if lam >= 0.55:
+            assert sum(x.startswith("sw_") for x in out) == 2
+
+    # Tiny catalog fallback: 5 same-series + 1 other, k=5 -> still returns 5 unique items
+    out_small = mmr_rerank(ids[:6], rel[:6], sim[:6, :6], 5, 0.55, same_series=same[:6, :6], max_per_series=2)
+    assert len(out_small) == 5 and len(set(out_small)) == 5 and "other_0" in out_small
+
+    with pytest.raises(ValueError):
+        mmr_rerank(ids, rel, sim, 5, 0.55, same_series=same, max_per_series=0)

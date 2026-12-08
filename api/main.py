@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import re
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 import unicodedata
 import joblib
 import numpy as np
@@ -18,12 +18,15 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from src.ncf import NCFRecommender
 from src.preprocessing import get_unique_genres
 from src.rerank import (
+    DEFAULT_MAX_PER_SERIES,
     ML_WEIGHTS,
+    SERIES_CAP_MAX_LAMBDA,
     TMDB_WEIGHTS,
     blend_similarity,
     candidate_pool_size,
     mmr_rerank,
     series_key,
+    series_matrix,
     unit_rows,
 )
 
@@ -947,11 +950,22 @@ def _tmdb_sim_branch() -> str:
     return "genre_only"
 
 
+def _ml_series_keys(mids: List[int]) -> List[Optional[str]]:
+    index = _get_ml_mmr_index(artifacts.get("movies_dict", {}), artifacts.get("all_genres", []))
+    return [index["keys"][index["row"][int(mid)]] if int(mid) in index["row"] else None for mid in mids]
+
+
+def _tmdb_series_key_pair(movie: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    k_title = series_key(str(movie.get("title") or ""))
+    k_orig = series_key(str(movie.get("original_title") or ""))
+    return (k_title, k_orig)
+
+
 def _tmdb_mmr_similarity(rows: List[int], vn_movies: List[Dict[str, Any]], tmdb_idx: Dict[str, Any]) -> np.ndarray:
     """0.75 * max(0, cos(e_i, e_j)) + 0.25 * cos_genre, e = embedding or TF-IDF overview vector."""
     rows = list(rows)
     genre = tmdb_idx["raw_genre_unit"][rows]
-    keys = [series_key(str(vn_movies[r].get("title") or "")) for r in rows]
+    keys = [_tmdb_series_key_pair(vn_movies[r]) for r in rows]
     content = has_content = None
     embeddings = artifacts.get("tmdb_embeddings")
     if embeddings is not None:
@@ -987,14 +1001,32 @@ def _model_relevance(rec_model: Any, user_id: int, mids: List[int]) -> Optional[
     return [float(scores[item_map[mid]]) for mid in mids]
 
 
-def _mmr_select(rows: List[Any], k: int, lam: float, relevance: Optional[List[float]], sim_fn) -> List[Any]:
+def _mmr_select(
+    rows: List[Any],
+    k: int,
+    lam: float,
+    relevance: Optional[List[float]],
+    sim_fn,
+    series_fn=None,
+) -> List[Any]:
     """Top-k of an already ranked list; for lam < 1 MMR over its first M = max(40, 3k) entries."""
     if lam >= 1.0:
         return list(rows[:k])
     pool = list(rows[: candidate_pool_size(k)])
     rel = list(relevance[: len(pool)]) if relevance is not None else None
+    same_series = None
+    max_per_series = None
+    if series_fn is not None and lam <= SERIES_CAP_MAX_LAMBDA:
+        same_series = lambda idx: series_matrix(series_fn([pool[i] for i in idx]))
+        max_per_series = DEFAULT_MAX_PER_SERIES
     picked = mmr_rerank(
-        list(range(len(pool))), rel, lambda idx: sim_fn([pool[i] for i in idx]), k, lam
+        list(range(len(pool))),
+        rel,
+        lambda idx: sim_fn([pool[i] for i in idx]),
+        k,
+        lam,
+        same_series=same_series,
+        max_per_series=max_per_series,
     )
     return [pool[i] for i in picked]
 
@@ -1407,7 +1439,12 @@ def get_recommendations(
         rec_ids = [x for x in raw_ids if x not in watched_ids][:n_fetch]
     if mmr_lambda < 1.0:
         rec_ids = _mmr_select(
-            rec_ids, k, mmr_lambda, _model_relevance(rec_model, user_id, rec_ids), _ml_mmr_similarity
+            rec_ids,
+            k,
+            mmr_lambda,
+            _model_relevance(rec_model, user_id, rec_ids),
+            _ml_mmr_similarity,
+            series_fn=_ml_series_keys,
         )
 
     movies_dict = artifacts.get("movies_dict", {})
@@ -1650,8 +1687,12 @@ def cold_start_recommend(request: ColdStartRequest):
         if request.mmr_lambda < 1.0:
             pool = ranked[: candidate_pool_size(request.k)]
             rec_ids = _mmr_select(
-                [row[3] for row in pool], request.k, request.mmr_lambda,
-                [round(row[0], 6) for row in pool], _ml_mmr_similarity,
+                [row[3] for row in pool],
+                request.k,
+                request.mmr_lambda,
+                [round(row[0], 6) for row in pool],
+                _ml_mmr_similarity,
+                series_fn=_ml_series_keys,
             )
         else:
             rec_ids = [row[3] for row in ranked[: request.k]]
@@ -1677,7 +1718,9 @@ def cold_start_recommend(request: ColdStartRequest):
         else:
             rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=n_fetch, exclude_items=valid_ml_favs)]
         if request.mmr_lambda < 1.0:
-            rec_ids = _mmr_select(rec_ids, request.k, request.mmr_lambda, None, _ml_mmr_similarity)
+            rec_ids = _mmr_select(
+                rec_ids, request.k, request.mmr_lambda, None, _ml_mmr_similarity, series_fn=_ml_series_keys
+            )
 
     posters = artifacts.get("movie_posters", {})
     results = []
@@ -1879,8 +1922,12 @@ def recommend_new_releases(
         # Browse order keeps the release-status priority, so MMR uses rank-based relevance here.
         row_of = {id(vn_movies[r]): r for r in candidate_indices}
         top_browse = _mmr_select(
-            scored_browse, k, mmr_lambda, None,
+            scored_browse,
+            k,
+            mmr_lambda,
+            None,
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[6])] for r in rows], vn_movies, tmdb_idx),
+            series_fn=lambda rows: [_tmdb_series_key_pair(r[6]) for r in rows],
         )
         for _, _, _, tmdb_id, cosine, combined_score, m in top_browse:
             status = str(m.get("release_status") or "catalog")
@@ -2059,8 +2106,12 @@ def recommend_new_releases(
         scored_personal.sort(key=lambda row: (row[0], row[1], row[2]))
         row_of = {id(vn_movies[r]): r for r in candidate_indices}
         top_personal = _mmr_select(
-            scored_personal, k, mmr_lambda, [-row[0] for row in scored_personal[: candidate_pool_size(k)]],
+            scored_personal,
+            k,
+            mmr_lambda,
+            [-row[0] for row in scored_personal[: candidate_pool_size(k)]],
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[8])] for r in rows], vn_movies, tmdb_idx),
+            series_fn=lambda rows: [_tmdb_series_key_pair(r[8]) for r in rows],
         )
         for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m in top_personal:
             status = str(m.get("release_status") or "catalog")
