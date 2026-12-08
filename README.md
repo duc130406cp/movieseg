@@ -66,6 +66,8 @@ movieseg/
 │   ├── generate_v1_extras.py         # Sinh eda_stats.json, pca_sample.parquet
 │   ├── fetch_posters.py              # Lấy URL poster phim từ TMDB API
 │   ├── fetch_tmdb.py                 # Lấy bản chụp phim Việt & chiếu rạp VN từ TMDB
+│   ├── build_embeddings.py           # Embedding ngữ nghĩa đa ngôn ngữ cho kho TMDB (offline, tùy chọn)
+│   ├── rerank.py                     # MMR re-ranking (mmr_lambda) và khóa series
 │   └── check_genre_mapping.py        # Kiểm tra ánh xạ thể loại TMDB -> MovieLens
 ├── data/                             # Dataset MovieLens 1M (raw & processed)
 ├── models/
@@ -74,6 +76,7 @@ movieseg/
 ├── tests/                            # Bộ kiểm thử pytest (100+ test)
 ├── run_all.ps1                       # Script khởi chạy nhanh Backend + Frontend
 ├── requirements.txt
+├── requirements-embed.txt            # Chỉ cần khi tạo lại embedding TMDB
 └── README.md
 ```
 
@@ -126,6 +129,22 @@ python -m src.generate_v1_extras --out models/artifacts
 $env:TMDB_READ_TOKEN="your_tmdb_read_token"
 python -m src.fetch_posters --out models/artifacts
 ```
+
+#### Tạo lại embedding (tùy chọn)
+
+Kho phim TMDB đã có sẵn embedding ngữ nghĩa đa ngôn ngữ (`models/artifacts/vn_embeddings.npy` cùng `vn_embeddings_meta.json`, model `intfloat/multilingual-e5-small`, 384 chiều). API dùng chúng cho MMR khối TMDB và cho điểm cá nhân hóa của `/recommend/new-releases`, và chỉ đọc chúng bằng NumPy.
+
+**Chạy demo không cần cài các thư viện dưới đây.** Nếu thiếu hai file trên, hoặc file meta không khớp `vn_movies.json`, API tự quay về độ tương đồng TF-IDF.
+
+Chỉ khi cập nhật `vn_movies.json` mới cần tạo lại embedding (chạy trên CPU, khoảng 2,5 phút; model khoảng 0,5 GB được tải vào `HF_HOME`):
+
+```powershell
+pip install -r requirements-embed.txt
+$env:HF_HOME = "D:\hf_cache"
+python -m src.build_embeddings
+```
+
+Nếu model mặc định lỗi, dùng model dự phòng: `python -m src.build_embeddings --model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`.
 
 Chạy bộ kiểm thử tự động để xác nhận toàn bộ pipeline:
 

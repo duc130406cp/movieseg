@@ -251,14 +251,48 @@ def load_artifacts():
                 "unit": unit_rows(q_mat),
                 "row": {int(mid): idx for idx, mid in enumerate(q_ids)},
             }
-    emb_path = MODELS_DIR / "tmdb_embeddings.npz"
-    if emb_path.exists():
-        with np.load(emb_path, allow_pickle=False) as emb:
-            if len(emb["embeddings"]) == len(emb["movie_ids"]):
-                artifacts["tmdb_embeddings"] = {
-                    "unit": unit_rows(emb["embeddings"]),
-                    "row": {int(mid): idx for idx, mid in enumerate(emb["movie_ids"])},
-                }
+    artifacts["tmdb_embeddings"], artifacts["tmdb_embeddings_status"] = _load_tmdb_embeddings(
+        MODELS_DIR, artifacts.get("vn_movies", [])
+    )
+
+
+def _tmdb_movie_id(movie: Mapping[str, Any]) -> int:
+    return int(movie.get("movie_id", 1_000_000 + int(movie.get("tmdb_id", 0))))
+
+
+def _load_tmdb_embeddings(
+    model_dir: Path, vn_movies: List[Dict[str, Any]]
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Semantic TMDB embeddings (vn_embeddings.npy + vn_embeddings_meta.json, built offline by
+    src.build_embeddings), read with NumPy only. Returns (None, reason) and logs a warning when a file
+    is missing or the meta does not match vn_movies.json row by row; the API then keeps TF-IDF."""
+    emb_path, meta_path = model_dir / "vn_embeddings.npy", model_dir / "vn_embeddings_meta.json"
+    if not emb_path.exists() or not meta_path.exists():
+        status = "missing"
+    else:
+        try:
+            emb = np.load(emb_path, allow_pickle=False)
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            meta_ids = [int(mid) for mid in meta.get("movie_ids") or []]
+            catalog_ids = [_tmdb_movie_id(m) for m in vn_movies]
+            if emb.ndim != 2 or len(emb) != len(meta_ids) or emb.shape[1] != int(meta.get("dim", emb.shape[1])):
+                status = f"mismatch: embeddings {emb.shape} vs {len(meta_ids)} ids / dim {meta.get('dim')}"
+            elif meta_ids != catalog_ids:
+                status = f"mismatch: meta movie_ids differ from vn_movies.json ({len(meta_ids)} vs {len(catalog_ids)})"
+            elif not np.isfinite(emb).all():
+                status = "mismatch: non-finite values"
+            else:
+                return {
+                    "unit": unit_rows(emb).astype(np.float32),
+                    "row": {mid: idx for idx, mid in enumerate(meta_ids)},
+                    "model": str(meta.get("model") or ""),
+                    "dim": int(emb.shape[1]),
+                }, "loaded"
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            status = f"unreadable: {exc}"
+    logger.warning("TMDB embeddings not used (%s); falling back to TF-IDF similarity", status)
+    return None, status
 
 
 load_artifacts()
@@ -889,6 +923,11 @@ def _tmdb_bayesian_quality(vote_avg: float, vote_cnt: int, release_status: str) 
 
 MMR_LAMBDA_DESCRIPTION = "MMR trade-off: 1.0 = original ranking, lower = more diverse top-k (0 <= lambda <= 1)"
 
+# Tier-1 personalised TMDB score when semantic embeddings are available:
+# 0.40 cos01(e_u, e_i) + 0.25 cosIDF(genres) + 0.15 Lang + 0.12 QualityBayes + 0.08 Pop + b_status
+SEMANTIC_TIER1_WEIGHTS = {"semantic": 0.40, "genre": 0.25, "lang": 0.15, "quality": 0.12, "pop": 0.08}
+SEMANTIC_PROFILE_TOP_N = 50      # MovieLens-only favourites: e_u = mean e of the top-50 genre matches
+
 
 def _get_ml_mmr_index(movies_dict: Dict[int, Any], all_genres: List[str]) -> Dict[str, Any]:
     """Genre one-hot rows, unit MF factors (global_mf/Q.npy) and series keys for every MovieLens movie."""
@@ -939,11 +978,27 @@ def _ml_mmr_similarity(mids: List[int]) -> np.ndarray:
     return blend_similarity(content, has_content, genre, ML_WEIGHTS, keys)
 
 
+def _tmdb_embedding_matrix(vn_movies: List[Dict[str, Any]]) -> Optional[np.ndarray]:
+    """Unit embeddings aligned row by row with ``vn_movies``; None when embeddings are not loaded
+    or do not cover every movie of this catalogue (the TF-IDF branch is used instead)."""
+    embeddings = artifacts.get("tmdb_embeddings")
+    if embeddings is None or not vn_movies:
+        return None
+    key = (id(vn_movies), len(vn_movies), id(embeddings))
+    cached = _runtime_caches.get("tmdb_embedding_matrix")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    rows = [embeddings["row"].get(_tmdb_movie_id(m)) for m in vn_movies]
+    matrix = None if any(r is None for r in rows) else embeddings["unit"][rows]
+    _runtime_caches["tmdb_embedding_matrix"] = (key, matrix)
+    return matrix
+
+
 def _tmdb_sim_branch() -> str:
     """Which content vector the TMDB similarity uses: embedding, tfidf_overview or genre_only."""
-    if artifacts.get("tmdb_embeddings") is not None:
-        return "embedding"
     vn_movies = artifacts.get("vn_movies", [])
+    if _tmdb_embedding_matrix(vn_movies) is not None:
+        return "embedding"
     all_genres = artifacts.get("all_genres", [])
     if vn_movies and all_genres and _get_tmdb_content_index(vn_movies, all_genres)["tfidf_matrix"] is not None:
         return "tfidf_overview"
@@ -967,12 +1022,9 @@ def _tmdb_mmr_similarity(rows: List[int], vn_movies: List[Dict[str, Any]], tmdb_
     genre = tmdb_idx["raw_genre_unit"][rows]
     keys = [_tmdb_series_key_pair(vn_movies[r]) for r in rows]
     content = has_content = None
-    embeddings = artifacts.get("tmdb_embeddings")
-    if embeddings is not None:
-        mids = [int(vn_movies[r].get("movie_id", 1_000_000 + int(vn_movies[r].get("tmdb_id", 0)))) for r in rows]
-        emb_rows = [embeddings["row"].get(mid, -1) for mid in mids]
-        has_content = np.array([e >= 0 for e in emb_rows], dtype=bool)
-        content = embeddings["unit"][[max(e, 0) for e in emb_rows]]
+    emb_matrix = _tmdb_embedding_matrix(vn_movies)
+    if emb_matrix is not None:
+        content = emb_matrix[rows]
     elif tmdb_idx.get("tfidf_matrix") is not None:
         content = tmdb_idx["tfidf_matrix"][rows]
         has_content = np.asarray(content.getnnz(axis=1) > 0)
@@ -2025,6 +2077,26 @@ def recommend_new_releases(
                 query_vec = query_vec / q_norm
                 text_sims = np.asarray(tfidf_matrix.dot(query_vec)).ravel()
 
+        # Semantic profile e_u: mean embedding of the selected TMDB movies, or (MovieLens-only
+        # favourites) of the TMDB movies whose IDF genre vector best matches the user's genre profile.
+        sem_cos: Optional[np.ndarray] = None
+        emb_matrix = _tmdb_embedding_matrix(vn_movies)
+        if emb_matrix is not None:
+            if has_tmdb_favs:
+                profile_rows = np.asarray(selected_tmdb_rows, dtype=int)
+            else:
+                genre_cos_all = idf_genre_unit @ target_unit
+                log_pop_all = np.log1p([max(0.0, float(m.get("popularity") or 0.0)) for m in vn_movies])
+                profile_rows = np.lexsort((-log_pop_all, -genre_cos_all))[:SEMANTIC_PROFILE_TOP_N]
+            e_u = emb_matrix[profile_rows].mean(axis=0)
+            e_u_norm = float(np.linalg.norm(e_u))
+            if e_u_norm > 0.0:
+                sem_cos = emb_matrix @ (e_u / e_u_norm)
+        sem_reason_threshold = (
+            float(np.quantile(sem_cos[candidate_indices], 0.9)) if sem_cos is not None and candidate_indices else 1.0
+        )
+        w_sem = SEMANTIC_TIER1_WEIGHTS
+
         scored_personal: List[tuple] = []
         for row_idx in candidate_indices:
             m = vn_movies[row_idx]
@@ -2069,7 +2141,20 @@ def recommend_new_releases(
                 else 0.0
             )
 
-            if has_tmdb_favs:
+            sem_raw: Optional[float] = None
+            if sem_cos is not None:
+                sem_raw = float(sem_cos[row_idx])
+                genre_sim = cos_idf
+                pop_log = max(0.0, min(1.0, math.log1p(popularity) / max_log_pop))
+                combined_score = (
+                    w_sem["semantic"] * 0.5 * (sem_raw + 1.0)
+                    + w_sem["genre"] * cos_idf
+                    + w_sem["lang"] * lang_aff
+                    + w_sem["quality"] * tmdb_quality
+                    + w_sem["pop"] * pop_log
+                    + status_boost
+                )
+            elif has_tmdb_favs:
                 combined_score = (
                     0.40 * genre_sim
                     + 0.16 * lang_aff
@@ -2100,6 +2185,7 @@ def recommend_new_releases(
                     txt_sim,
                     genre_rule,
                     m,
+                    sem_raw,
                 )
             )
 
@@ -2113,7 +2199,7 @@ def recommend_new_releases(
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[8])] for r in rows], vn_movies, tmdb_idx),
             series_fn=lambda rows: [_tmdb_series_key_pair(r[8]) for r in rows],
         )
-        for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m in top_personal:
+        for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m, sem_raw in top_personal:
             status = str(m.get("release_status") or "catalog")
             tag = _release_tag(status)
             mid = int(m.get("movie_id", 1_000_000 + tmdb_id))
@@ -2135,7 +2221,7 @@ def recommend_new_releases(
                 ant_txt = ", ".join(genre_rule["antecedents"])
                 con_txt = ", ".join(genre_rule["consequents"])
                 reason_parts.append(f"Luật thể loại {ant_txt} → {con_txt} (lift {genre_rule['lift']:.2f})")
-            elif txt_sim >= 0.18:
+            elif (sem_raw is not None and sem_raw >= sem_reason_threshold) or (sem_raw is None and txt_sim >= 0.18):
                 reason_parts.append("tương đồng chủ đề nội dung")
             if tag:
                 reason_parts.append(tag.lower())
@@ -2162,6 +2248,8 @@ def recommend_new_releases(
                 "reason": " · ".join(reason_parts),
                 "source": "tmdb",
             }
+            if sem_raw is not None:
+                item["semantic_score"] = round(0.5 * (sem_raw + 1.0), 4)
             if genre_rule is not None:
                 item["genre_rule"] = genre_rule
             if m.get("poster_url"):
@@ -2181,6 +2269,7 @@ def recommend_new_releases(
         "n_favorites_used": valid_fav_count if is_personalized else 0,
         "k": int(k),
         "mmr_lambda": float(mmr_lambda),
+        "content_similarity": _tmdb_sim_branch(),
         "total_candidates": len(candidate_indices),
         "fetched_at": meta.get("fetched_at"),
         "tmdb_attribution": TMDB_ATTRIBUTION,
@@ -2251,6 +2340,7 @@ def _warm_caches() -> None:
         _get_ml_mmr_index(artifacts["movies_dict"], artifacts["all_genres"])
     if artifacts.get("vn_movies") and artifacts.get("all_genres"):
         _get_tmdb_content_index(artifacts["vn_movies"], artifacts["all_genres"])
+        _tmdb_embedding_matrix(artifacts["vn_movies"])
     _get_rule_index()
     _get_genre_rules_list()
 
