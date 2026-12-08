@@ -105,6 +105,20 @@ def test_load_embeddings_missing_or_mismatched_falls_back_with_warning(tmp_path,
     loaded, status = api.main._load_tmdb_embeddings(tmp_path, movies)
     assert status == "loaded" and loaded["row"] == {mid: i for i, mid in enumerate(ids)}
     np.testing.assert_allclose(np.linalg.norm(loaded["unit"], axis=1), 1.0, atol=1e-6)
+    # mean-centred at load: e' = normalize(e - mu); the .npy on disk is untouched
+    assert loaded["centered"] is True
+    unit = emb / np.linalg.norm(emb, axis=1, keepdims=True)
+    expected = unit - unit.mean(axis=0)
+    expected /= np.linalg.norm(expected, axis=1, keepdims=True)
+    np.testing.assert_allclose(loaded["unit"], expected, atol=1e-5)
+    np.testing.assert_array_equal(np.load(tmp_path / "vn_embeddings.npy"), emb * 3.0)
+
+
+def test_health_reports_centered_embeddings():
+    info = client.get("/health").json()["tmdb_embeddings"]
+    assert set(info) == {"status", "model", "centered"}
+    if info["status"] == "loaded":
+        assert info["centered"] is True and info["model"]
 
 
 def test_new_releases_without_embeddings_uses_tfidf(swap_artifacts):
@@ -151,6 +165,31 @@ def test_semantic_score_with_tmdb_favourites(swap_artifacts, lam):
         assert [theme_of[x["movie_id"]] for x in recs[:5]] == ["anime"] * 5
         scores = [x["match_score"] for x in recs]
         assert scores == sorted(scores, reverse=True)
+
+
+def test_semantic_score_is_minmax_over_candidates(swap_artifacts):
+    movies, _ = _use_fake(swap_artifacts)
+    fav = movies[0]["movie_id"]
+    recs = client.get(f"/recommend/new-releases?k=100&favorite_movie_ids={fav}").json()["recommendations"]
+    scores = [x["semantic_score"] for x in recs]
+    assert len(recs) == len(movies) - 1                                   # every candidate returned
+    assert min(scores) == 0.0 and max(scores) == 1.0
+
+
+def test_constant_semantic_similarity_gives_half_without_error(swap_artifacts):
+    movies, _ = _use_fake(swap_artifacts)
+    same = np.tile(np.eye(1, 16, dtype=np.float32), (len(movies), 1))     # identical embeddings
+    api.main.artifacts["tmdb_embeddings"] = dict(api.main.artifacts["tmdb_embeddings"], unit=same)
+    api.main._runtime_caches.pop("tmdb_embedding_matrix", None)
+    favs = [movies[0]["movie_id"], movies[15]["movie_id"]]
+    for lam in (1.0, 0.75):
+        r = client.get("/recommend/new-releases", params={
+            "k": 10, "favorite_movie_ids": ",".join(map(str, favs)), "mmr_lambda": lam})
+        assert r.status_code == 200
+        recs = r.json()["recommendations"]
+        assert len(recs) == 10 and not set(favs) & {x["movie_id"] for x in recs}
+        assert {x["semantic_score"] for x in recs} == {0.5}
+        assert all("tương đồng chủ đề nội dung" not in x["reason"] for x in recs)
 
 
 def test_semantic_profile_from_movielens_only_favourites(swap_artifacts):

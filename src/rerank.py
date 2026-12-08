@@ -9,8 +9,9 @@ far (no penalty for the first pick). Ties keep the original order; lam = 1 retur
 Similarity between two candidates:
   MovieLens: 0.65 * max(0, cos(q_i, q_j)) + 0.35 * cos_genre(i, j); q = MF item factors
              (cos_genre only when an item has no factor vector);
-  TMDB:      0.75 * max(0, cos(e_i, e_j)) + 0.25 * cos_genre(i, j); e = item embedding, or the
-             TF-IDF text vector when no embedding exists (cos_genre only when neither exists);
+  TMDB:      0.75 * max(0, cos(e_i, e_j)) + 0.25 * cos_genre(i, j); e = mean-centred item
+             embedding (see center_rows), or the TF-IDF text vector when no embedding exists
+             (cos_genre only when neither exists);
   + SERIES_PENALTY when both titles share a series key (capped at 1.0).
 """
 import re
@@ -111,6 +112,28 @@ def unit_rows(x) -> np.ndarray:
     x = np.asarray(x, dtype=float)
     norms = np.linalg.norm(x, axis=1, keepdims=True)
     return np.divide(x, norms, out=np.zeros_like(x), where=norms > 0)
+
+
+def center_rows(x) -> np.ndarray:
+    """e' = normalize(e - mu), mu = mean of the (L2-normalised) rows.
+
+    Sentence embeddings such as E5 are anisotropic: every pair has cosine ~0.8, so raw cosines
+    barely separate items. Removing the common mean direction spreads them around 0."""
+    unit = unit_rows(x)
+    if len(unit) == 0:
+        return unit
+    return unit_rows(unit - unit.mean(axis=0, keepdims=True))
+
+
+def minmax01(values, constant: float = 0.5) -> np.ndarray:
+    """Min-max scaling to [0, 1]; ``constant`` for every entry when all values are equal."""
+    v = np.asarray(values, dtype=float)
+    if v.size == 0:
+        return v
+    lo, hi = float(np.min(v)), float(np.max(v))
+    if not np.isfinite(hi - lo) or hi - lo <= 1e-12:
+        return np.full(v.shape, float(constant))
+    return (v - lo) / (hi - lo)
 
 
 def _cosine_rows(x) -> np.ndarray:

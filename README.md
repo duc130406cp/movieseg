@@ -132,7 +132,7 @@ python -m src.fetch_posters --out models/artifacts
 
 #### Tạo lại embedding (tùy chọn)
 
-Kho phim TMDB đã có sẵn embedding ngữ nghĩa đa ngôn ngữ (`models/artifacts/vn_embeddings.npy` cùng `vn_embeddings_meta.json`, model `intfloat/multilingual-e5-small`, 384 chiều). API dùng chúng cho MMR khối TMDB và cho điểm cá nhân hóa của `/recommend/new-releases`, và chỉ đọc chúng bằng NumPy.
+Kho phim TMDB đã có sẵn embedding ngữ nghĩa đa ngôn ngữ (`models/artifacts/vn_embeddings.npy` cùng `vn_embeddings_meta.json`, model `intfloat/multilingual-e5-small`, 384 chiều). API dùng chúng cho MMR khối TMDB và cho điểm cá nhân hóa của `/recommend/new-releases`, và chỉ đọc chúng bằng NumPy. Lúc nạp, API trừ vector trung bình của toàn kho rồi chuẩn hóa lại (`e' = normalize(e − μ)`), vì cosine thô của E5 dồn quanh 0,8. Thành phần ngữ nghĩa là cos(e'_u, e'_i) được chuẩn hóa min-max trên tập ứng viên của mỗi lượt gọi. `/health` báo `"centered": true`.
 
 **Chạy demo không cần cài các thư viện dưới đây.** Nếu thiếu hai file trên, hoặc file meta không khớp `vn_movies.json`, API tự quay về độ tương đồng TF-IDF.
 

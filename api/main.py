@@ -24,6 +24,8 @@ from src.rerank import (
     TMDB_WEIGHTS,
     blend_similarity,
     candidate_pool_size,
+    center_rows,
+    minmax01,
     mmr_rerank,
     series_key,
     series_matrix,
@@ -283,12 +285,19 @@ def _load_tmdb_embeddings(
             elif not np.isfinite(emb).all():
                 status = "mismatch: non-finite values"
             else:
-                return {
-                    "unit": unit_rows(emb).astype(np.float32),
+                # Mean-centred: e' = normalize(e - mu), mu over the whole catalogue (.npy unchanged).
+                loaded = {
+                    "unit": center_rows(emb).astype(np.float32),
                     "row": {mid: idx for idx, mid in enumerate(meta_ids)},
                     "model": str(meta.get("model") or ""),
                     "dim": int(emb.shape[1]),
-                }, "loaded"
+                    "centered": True,
+                }
+                logger.info(
+                    "TMDB embeddings loaded: model=%s n=%d dim=%d centered: true",
+                    loaded["model"], len(meta_ids), loaded["dim"],
+                )
+                return loaded, "loaded"
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             status = f"unreadable: {exc}"
     logger.warning("TMDB embeddings not used (%s); falling back to TF-IDF similarity", status)
@@ -924,7 +933,8 @@ def _tmdb_bayesian_quality(vote_avg: float, vote_cnt: int, release_status: str) 
 MMR_LAMBDA_DESCRIPTION = "MMR trade-off: 1.0 = original ranking, lower = more diverse top-k (0 <= lambda <= 1)"
 
 # Tier-1 personalised TMDB score when semantic embeddings are available:
-# 0.40 cos01(e_u, e_i) + 0.25 cosIDF(genres) + 0.15 Lang + 0.12 QualityBayes + 0.08 Pop + b_status
+# 0.40 Sem + 0.25 cosIDF(genres) + 0.15 Lang + 0.12 QualityBayes + 0.08 Pop + b_status, where
+# Sem = min-max over the request's candidates of cos(e'_u, e'_i), e' = mean-centred embeddings.
 SEMANTIC_TIER1_WEIGHTS = {"semantic": 0.40, "genre": 0.25, "lang": 0.15, "quality": 0.12, "pop": 0.08}
 SEMANTIC_PROFILE_TOP_N = 50      # MovieLens-only favourites: e_u = mean e of the top-50 genre matches
 
@@ -1116,6 +1126,11 @@ def health_check():
         "model_dir": str(MODELS_DIR),
         "models_loaded": loaded,
         "vn_movies_loaded": len(artifacts.get("vn_movies", [])),
+        "tmdb_embeddings": {
+            "status": artifacts.get("tmdb_embeddings_status", "missing"),
+            "model": (artifacts.get("tmdb_embeddings") or {}).get("model"),
+            "centered": bool((artifacts.get("tmdb_embeddings") or {}).get("centered", False)),
+        },
     }
 
 
@@ -2092,9 +2107,13 @@ def recommend_new_releases(
             e_u_norm = float(np.linalg.norm(e_u))
             if e_u_norm > 0.0:
                 sem_cos = emb_matrix @ (e_u / e_u_norm)
-        sem_reason_threshold = (
-            float(np.quantile(sem_cos[candidate_indices], 0.9)) if sem_cos is not None and candidate_indices else 1.0
-        )
+        # Semantic term = min-max of cos(e'_u, e'_i) over this request's candidates (0.5 if all equal).
+        sem_norm: Optional[np.ndarray] = None
+        sem_reason_threshold = 1.0
+        if sem_cos is not None and candidate_indices:
+            sem_norm = np.zeros(len(vn_movies), dtype=float)
+            sem_norm[candidate_indices] = minmax01(sem_cos[candidate_indices])
+            sem_reason_threshold = float(np.quantile(sem_norm[candidate_indices], 0.9))
         w_sem = SEMANTIC_TIER1_WEIGHTS
 
         scored_personal: List[tuple] = []
@@ -2141,13 +2160,13 @@ def recommend_new_releases(
                 else 0.0
             )
 
-            sem_raw: Optional[float] = None
-            if sem_cos is not None:
-                sem_raw = float(sem_cos[row_idx])
+            sem_val: Optional[float] = None
+            if sem_norm is not None:
+                sem_val = float(sem_norm[row_idx])
                 genre_sim = cos_idf
                 pop_log = max(0.0, min(1.0, math.log1p(popularity) / max_log_pop))
                 combined_score = (
-                    w_sem["semantic"] * 0.5 * (sem_raw + 1.0)
+                    w_sem["semantic"] * sem_val
                     + w_sem["genre"] * cos_idf
                     + w_sem["lang"] * lang_aff
                     + w_sem["quality"] * tmdb_quality
@@ -2185,7 +2204,7 @@ def recommend_new_releases(
                     txt_sim,
                     genre_rule,
                     m,
-                    sem_raw,
+                    sem_val,
                 )
             )
 
@@ -2199,7 +2218,7 @@ def recommend_new_releases(
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[8])] for r in rows], vn_movies, tmdb_idx),
             series_fn=lambda rows: [_tmdb_series_key_pair(r[8]) for r in rows],
         )
-        for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m, sem_raw in top_personal:
+        for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m, sem_val in top_personal:
             status = str(m.get("release_status") or "catalog")
             tag = _release_tag(status)
             mid = int(m.get("movie_id", 1_000_000 + tmdb_id))
@@ -2221,7 +2240,9 @@ def recommend_new_releases(
                 ant_txt = ", ".join(genre_rule["antecedents"])
                 con_txt = ", ".join(genre_rule["consequents"])
                 reason_parts.append(f"Luật thể loại {ant_txt} → {con_txt} (lift {genre_rule['lift']:.2f})")
-            elif (sem_raw is not None and sem_raw >= sem_reason_threshold) or (sem_raw is None and txt_sim >= 0.18):
+            elif (sem_val is not None and sem_val > 0.5 and sem_val >= sem_reason_threshold) or (
+                sem_val is None and txt_sim >= 0.18
+            ):
                 reason_parts.append("tương đồng chủ đề nội dung")
             if tag:
                 reason_parts.append(tag.lower())
@@ -2248,8 +2269,8 @@ def recommend_new_releases(
                 "reason": " · ".join(reason_parts),
                 "source": "tmdb",
             }
-            if sem_raw is not None:
-                item["semantic_score"] = round(0.5 * (sem_raw + 1.0), 4)
+            if sem_val is not None:
+                item["semantic_score"] = round(sem_val, 4)
             if genre_rule is not None:
                 item["genre_rule"] = genre_rule
             if m.get("poster_url"):

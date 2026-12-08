@@ -4,6 +4,8 @@ import pytest
 from src.rerank import (
     blend_similarity,
     candidate_pool_size,
+    center_rows,
+    minmax01,
     count_same_series,
     intra_list_diversity,
     mmr_rerank,
@@ -192,3 +194,28 @@ def test_mmr_soft_series_cap_enforces_limit_and_falls_back():
 
     with pytest.raises(ValueError):
         mmr_rerank(ids, rel, sim, 5, 0.55, same_series=same, max_per_series=0)
+
+
+def test_center_rows_on_l2_normalised_anisotropic_vectors():
+    rng = np.random.default_rng(3)
+    common = rng.normal(size=32)
+    raw = common * 4.0 + rng.normal(size=(200, 32))                    # one dominant shared direction
+    unit = raw / np.linalg.norm(raw, axis=1, keepdims=True)
+    iu = np.triu_indices(len(unit), k=1)
+    assert np.mean((unit @ unit.T)[iu]) > 0.8                          # compressed raw cosines
+
+    centred = center_rows(unit)
+    np.testing.assert_allclose(np.linalg.norm(centred, axis=1), 1.0, atol=1e-9)
+    cos = (centred @ centred.T)[iu]
+    assert abs(np.mean(cos)) < 0.05 and np.quantile(cos, 0.9) - np.quantile(cos, 0.1) > 0.2
+    np.testing.assert_allclose(center_rows(raw), centred, atol=1e-9)    # input already normalised or not
+    np.testing.assert_allclose(center_rows(unit[:1]), np.zeros((1, 32)))  # single row -> zero, no NaN
+    assert center_rows(np.zeros((0, 4))).shape == (0, 4)
+
+
+def test_minmax01_constant_and_regular():
+    np.testing.assert_allclose(minmax01([0.2, 0.6, 0.4]), [0.0, 1.0, 0.5])
+    with np.errstate(all="raise"):
+        np.testing.assert_allclose(minmax01([0.7, 0.7, 0.7]), [0.5, 0.5, 0.5])
+        np.testing.assert_allclose(minmax01([3.0]), [0.5])
+    assert minmax01([]).size == 0
