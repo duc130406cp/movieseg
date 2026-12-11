@@ -300,7 +300,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Mine and export association rules artifacts.")
     parser.add_argument("--data-dir", type=Path, default=Path("data/raw/ml-1m"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--out", type=Path, default=Path("models/v1"))
+    parser.add_argument("--out", type=Path, default=Path("models/artifacts"))
     parser.add_argument("--k-clusters", type=int, default=5)
     return parser.parse_args()
 
