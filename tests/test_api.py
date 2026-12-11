@@ -781,13 +781,22 @@ def test_cold_start_cluster_popularity_respects_cluster_and_damps_ratings():
         if 3 in rec_by_id:
             assert rec_by_id[3]["predicted_rating"] < 4.5
 
-        # Empty/unrecognized IDs with cluster_popularity must fall back to cluster_ranked_items[0] (starts with 4, not global 1)
+        # Empty, unknown, or partially invalid favorite_movie_ids must return 422 cleanly
         res_empty = client.post(
+            "/recommend/cold-start",
+            json={"favorite_movie_ids": [], "k": 3, "model": "cluster_popularity"},
+        )
+        assert res_empty.status_code == 422
+        res_unknown = client.post(
             "/recommend/cold-start",
             json={"favorite_movie_ids": [999999], "k": 3, "model": "cluster_popularity"},
         )
-        assert res_empty.status_code == 200
-        assert [r["movie_id"] for r in res_empty.json()["recommendations"]] == [4, 2, 1]
+        assert res_unknown.status_code == 422
+        res_partial = client.post(
+            "/recommend/cold-start",
+            json={"favorite_movie_ids": [2, 999999], "k": 3, "model": "cluster_popularity"},
+        )
+        assert res_partial.status_code == 422
     finally:
         api.main.artifacts["cluster_popularity"] = prev_cp
         api.main.artifacts["most_popular_model"] = prev_mp
@@ -1169,7 +1178,7 @@ def test_mmr_boundary_zero_nan_inf_empty_and_duplicate_favorites():
     assert len(zero) == 5 and zero[0]["movie_id"] == base[0]["movie_id"]
 
     empty_cs = client.post("/recommend/cold-start", json={"favorite_movie_ids": [], "k": 5, "mmr_lambda": 0.55})
-    assert empty_cs.status_code == 200 and len(empty_cs.json()["recommendations"]) == 5
+    assert empty_cs.status_code == 422
 
     dup_a = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 2], "k": 5, "mmr_lambda": 0.55}).json()
     dup_b = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 1, 2, 2], "k": 5, "mmr_lambda": 0.55}).json()

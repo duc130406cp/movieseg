@@ -290,23 +290,6 @@ const MMR_OPTIONS: Array<{ value: number; label: string; hint: string }> = [
   { value: 1.0, label: "Gốc", hint: "λ = 1.0 · Giữ thứ tự gốc của mô hình để đối chứng" },
 ];
 
-const QUICK_MOVIES: MovieItem[] = [
-  { movie_id: 1, title: "Toy Story (1995)", genres: "Animation|Children's|Comedy", source: "movielens" },
-  { movie_id: 2571, title: "Matrix, The (1999)", genres: "Action|Sci-Fi|Thriller", source: "movielens" },
-  { movie_id: 2210973, title: "Mai (2024)", genres: "Drama|Romance", source: "tmdb", is_vietnamese: true },
-  { movie_id: 1618010, title: "Mắt Biếc (2019)", genres: "Drama|Romance", source: "tmdb", is_vietnamese: true },
-  { movie_id: 1372058, title: "Tên Cậu Là Gì? (2017)", english_title: "Your Name.", genres: "Animation|Drama|Romance", source: "tmdb" },
-  { movie_id: 1000129, title: "Vùng Đất Linh Hồn (2025)", english_title: "Spirited Away", genres: "Adventure|Animation|Children's|Fantasy", source: "tmdb" },
-  { movie_id: 480, title: "Jurassic Park (1993)", genres: "Action|Adventure|Sci-Fi", source: "movielens" },
-  { movie_id: 858, title: "Godfather, The (1972)", genres: "Action|Crime|Drama", source: "movielens" },
-  { movie_id: 260, title: "Star Wars: Episode IV (1977)", genres: "Action|Adventure|Fantasy|Sci-Fi", source: "movielens" },
-  { movie_id: 296, title: "Pulp Fiction (1994)", genres: "Crime|Drama", source: "movielens" },
-  { movie_id: 318, title: "Shawshank Redemption, The (1994)", genres: "Drama", source: "movielens" },
-  { movie_id: 356, title: "Forrest Gump (1994)", genres: "Comedy|Romance|War", source: "movielens" },
-  { movie_id: 1567973, title: "Hai Phượng (2019)", genres: "Action|Drama|Thriller", source: "tmdb", is_vietnamese: true },
-  { movie_id: 1635302, title: "Thanh Gươm Diệt Quỷ: Chuyến Tàu Vô Tận (2020)", english_title: "Demon Slayer -Kimetsu no Yaiba- The Movie: Mugen Train", genres: "Action|Animation|Fantasy", source: "tmdb" },
-];
-
 function formatNumber(val: number | undefined | null): string {
   if (val === undefined || val === null || isNaN(val)) return "0";
   const parts = val.toString().split(".");
@@ -387,7 +370,6 @@ export default function Home() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [activeSearchIndex, setActiveSearchIndex] = useState<number>(-1);
   const [selectedMovies, setSelectedMovies] = useState<MovieItem[]>([]);
-  const [showAllQuickMovies, setShowAllQuickMovies] = useState<boolean>(false);
   const [coldStartModel, setColdStartModel] = useState<string>("cluster");
   const [coldStartK, setColdStartK] = useState<number>(10);
   const [coldStartResult, setColdStartResult] = useState<{
@@ -2074,42 +2056,6 @@ export default function Home() {
                       )}
                     </div>
                   )}
-                </div>
-
-                <div>
-                  <span className="text-[12px] text-[var(--text-muted)] block mb-2">
-                    Chọn nhanh
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(showAllQuickMovies ? QUICK_MOVIES : QUICK_MOVIES.slice(0, 6)).map((m) => {
-                      const isSelected = selectedMovies.some((s) => s.movie_id === m.movie_id);
-                      return (
-                        <button
-                          key={m.movie_id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => handleToggleMovie(m)}
-                          className={`h-8 px-3 rounded-[6px] text-[12px] border transition-colors duration-150 inline-flex items-center gap-1.5 ${
-                            isSelected
-                              ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent-border)] font-medium"
-                              : "bg-[var(--bg)] text-[var(--text-secondary)] border-[var(--border)] hover:bg-[var(--raised)]"
-                          }`}
-                        >
-                          {isSelected && <span aria-hidden="true">✓</span>}
-                          <span>{formatDisplayTitle(m.title)}</span>
-                        </button>
-                      );
-                    })}
-                    {QUICK_MOVIES.length > 6 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllQuickMovies((prev) => !prev)}
-                        className="h-8 px-2.5 rounded-[6px] text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors duration-150"
-                      >
-                        {showAllQuickMovies ? "Thu gọn" : `Xem thêm (+${QUICK_MOVIES.length - 6})`}
-                      </button>
-                    )}
-                  </div>
                 </div>
 
                 {selectedMovies.length > 0 && (

@@ -12,7 +12,7 @@
 - **Khám phá dữ liệu (EDA)**: Thống kê tập **MovieLens 1M** (`1,000,209` lượt đánh giá, `6,040` người dùng, `3,883` phim thuộc `18` thể loại), phân phối điểm 1–5 sao, top thể loại, hiện tượng long-tail, chỉ số Hopkins và kiểm định Chi-square theo nhân khẩu học.
 - **Phân khúc khán giả (RQ1)**: Phân cụm người xem theo vector sở thích thể loại chuẩn hóa L1 trên tập huấn luyện, đối chiếu K-Means / GMM / Agglomerative, trực quan hóa không gian PCA 2D tương tác theo từng cụm.
 - **Luật kết hợp FP-Growth (RQ2)**: Khai phá tập phim thường cùng nhận đánh giá tích cực (`>= 4.0` sao) trên toàn bộ dữ liệu và riêng từng cụm, hỗ trợ tra cứu theo cụm, mã phim, ngưỡng `Lift` và `Support`.
-- **Gợi ý phim cho người dùng mới, hiện có và phim Việt / chiếu rạp (TMDB)**: Hỗ trợ **Cold-Start** (chọn phim MovieLens hoặc phim Việt/TMDB để dự đoán cụm và nhận gợi ý ngay) lẫn tra cứu người dùng có sẵn, chọn mô hình đề xuất, hiển thị poster thật từ TMDB, điểm dự báo theo 4 ngưỡng màu, lý do giải thích, nút **Xem thêm 10 phim** và khối **Phim Việt và phim chiếu rạp theo phân khúc** (`Tất cả · Đang chiếu · Sắp chiếu · Phim Việt`) chạy 100% offline từ bản chụp `vn_movies.json`.
+- **Gợi ý phim cho người dùng mới, hiện có và phim Việt / chiếu rạp (TMDB)**: Hỗ trợ **Cold-Start** (`/recommend/cold-start` kết hợp vector thể loại, phân cụm, MF tiềm ẩn, luật kết hợp và MMR trên MovieLens) lẫn tra cứu người dùng có sẵn, chọn mô hình đề xuất, hiển thị poster thật từ TMDB, điểm dự báo, lý do giải thích, nút **Xem thêm 10 phim** và khối **Phim Việt và phim chiếu rạp theo phân khúc** (`/recommend/new-releases` dùng embedding ngữ nghĩa đa ngôn ngữ + MMR trên bản chụp `vn_movies.json`, lọc `Tất cả · Đang chiếu · Sắp chiếu · Phim Việt`) chạy 100% offline.
 - **So sánh thực nghiệm 8 mô hình (RQ3)**: Đánh giá thống nhất `Baseline`, `MostPop`, `Item-CF`, `Global MF`, `Cluster-Aware MF`, `ClusterBias MF`, `ClusterPop` và `NCF (PyTorch)` qua 3 seed độc lập với đầy đủ `RMSE`, `MAE`, `P@10`, `R@10`, `NDCG@10`, `Coverage`, `Diversity`, `Novelty`.
 - **Giao diện Light / Dark mode**: Thiết kế phẳng gọn nhẹ, hỗ trợ chuyển đổi sáng/tối và đồng bộ trực tiếp với số liệu từ `models/artifacts/`.
 
@@ -73,7 +73,7 @@ movieseg/
 ├── models/
 │   └── artifacts/                    # Artifacts mô hình đã huấn luyện sẵn (commit kèm repo)
 ├── results/                          # Bảng kết quả thực nghiệm (.csv, .json)
-├── tests/                            # Bộ kiểm thử pytest (100+ test)
+├── tests/                            # Bộ kiểm thử pytest (190+ test)
 ├── run_all.ps1                       # Script khởi chạy nhanh Backend + Frontend
 ├── requirements.txt
 ├── requirements-embed.txt            # Chỉ cần khi tạo lại embedding TMDB
@@ -132,7 +132,7 @@ python -m src.fetch_posters --out models/artifacts
 
 #### Tạo lại embedding (tùy chọn)
 
-Kho phim TMDB đã có sẵn embedding ngữ nghĩa đa ngôn ngữ (`models/artifacts/vn_embeddings.npy` cùng `vn_embeddings_meta.json`, model `intfloat/multilingual-e5-small`, 384 chiều). API dùng chúng cho MMR khối TMDB và cho điểm cá nhân hóa của `/recommend/new-releases`, và chỉ đọc chúng bằng NumPy. Lúc nạp, API trừ vector trung bình của toàn kho rồi chuẩn hóa lại (`e' = normalize(e − μ)`), vì cosine thô của E5 dồn quanh 0,8. Thành phần ngữ nghĩa là cos(e'_u, e'_i) được chuẩn hóa min-max trên tập ứng viên của mỗi lượt gọi. `/health` báo `"centered": true`.
+Kho phim TMDB đã có sẵn embedding ngữ nghĩa đa ngôn ngữ (`models/artifacts/vn_embeddings.npy` cùng `vn_embeddings_meta.json`, model `intfloat/multilingual-e5-small`, 384 chiều). API dùng chúng cho MMR khối TMDB và cho điểm cá nhân hóa của `/recommend/new-releases`, và chỉ đọc chúng bằng NumPy. Lúc nạp, API trừ vector trung bình của toàn kho rồi chuẩn hóa lại (`e' = normalize(e − μ)`), vì cosine thô của E5 dồn quanh 0,8. Khi chọn nhiều phim (kể cả trộn MovieLens + TMDB), API trộn `0.55 · cos_mean + 0.45 · cos_max` và chuẩn hóa min-max trên toàn bộ phim TMDB chưa chọn trước khi lọc danh mục (`all / now_showing / coming_soon / vn`). `/health` báo `"centered": true`.
 
 **Chạy demo không cần cài các thư viện dưới đây.** Nếu thiếu hai file trên, hoặc file meta không khớp `vn_movies.json`, API tự quay về độ tương đồng TF-IDF.
 
@@ -183,18 +183,18 @@ Giao diện web được chia thành 5 khu vực chức năng (hỗ trợ chuy�
 
 1. **Khám phá dữ liệu**:
    - Xem tổng quan số lượng đánh giá, người dùng, danh mục phim và độ thưa ma trận.
-   - Quan sát biểu đồ phân phối điểm 1–5 sao, top 8 thể loại, danh sách phim long-tail, tỷ lệ giới tính, chỉ số Hopkins và kiểm định Chi-square.
+   - Quan sát biểu đồ phân phối điểm 1–5 sao, top 8 thể loại, danh sách phim long-tail, tỷ lệ giới tính, chỉ số Hopkins và kiểm định Chi-square (kèm phần giải thích chi tiết đóng gọn).
 2. **Phân khúc khán giả**:
    - Xem bảng 5 cụm K-Means với số lượng và tỷ lệ người dùng.
-   - Tương tác với biểu đồ phân tán **PCA 2D**: bấm lọc từng cụm và di chuột lên từng điểm để xem thông tin hồ sơ người xem.
+   - Tương tác với biểu đồ phân tán **PCA 2D**: bấm lọc từng cụm và ghim hoặc di chuột lên từng điểm để xem thông tin hồ sơ người xem.
 3. **Luật kết hợp**:
    - Tra cứu luật FP-Growth trên toàn tập hoặc riêng từng cụm khán giả.
    - Lọc theo mã phim, ngưỡng `Lift` tối thiểu và `Support` tối thiểu.
 4. **Gợi ý phim**:
-   - **Người dùng mới**: Tìm hoặc chọn nhanh các bộ phim yêu thích, chọn mô hình đề xuất và bấm **"Nhận gợi ý phim"** để xem cụm dự đoán, điểm sao, poster TMDB và lý do đề xuất.
-   - **Người dùng hiện có**: Nhập mã người dùng (`1`–`6,040`) hoặc chọn người dùng mẫu (`#1`, `#10`, `#42`, `#100`, `#500`), đổi mô hình (`Cluster-Aware MF`, `Global MF`, `Item-CF`, `NCF`, `Baseline`) và bấm **"Xem thêm 10 phim"** nếu muốn mở rộng danh sách.
+   - **Người dùng mới**: Tìm và thêm các bộ phim yêu thích (MovieLens, phim Việt hoặc phim chiếu rạp TMDB), chỉnh **Độ đa dạng kết quả (MMR)**, chọn mô hình đề xuất và bấm **"Nhận gợi ý phim"** để xem cụm dự đoán, điểm sao, poster TMDB, lý do đề xuất và bấm **"Xem thêm 10 phim"** nếu muốn mở rộng danh sách.
+   - **Người dùng hiện có**: Nhập mã người dùng (`1`–`6,040`) hoặc chọn người dùng mẫu (`#1`, `#10`, `#42`, `#100`, `#500`), chỉnh **Độ đa dạng kết quả (MMR)**, đổi mô hình (`Cluster-Aware MF`, `Global MF`, `Item-CF`, `NCF`, `Baseline`) và bấm **"Xem thêm 10 phim"** nếu muốn mở rộng danh sách.
 5. **So sánh mô hình**:
-   - Đối chiếu 8 mô hình qua 3 thẻ chỉ số nổi bật (`RMSE thấp nhất`, `NDCG@10 cao nhất`, `Độ bao phủ cao nhất`), 3 biểu đồ cột đồng bộ màu theo mô hình và bảng số liệu `trung bình ± độ lệch chuẩn`.
+   - Đối chiếu 8 mô hình qua 3 thẻ chỉ số nổi bật (`RMSE thấp nhất`, `NDCG@10 cao nhất`, `Độ bao phủ cao nhất`), 3 biểu đồ cột đồng bộ màu theo mô hình và bảng số liệu `trung bình ± độ lệch chuẩn` tô nổi bật giá trị tốt nhất theo từng cột.
 
 ## Nguồn dữ liệu & Bản quyền
 
