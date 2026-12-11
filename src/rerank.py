@@ -16,7 +16,7 @@ Similarity between two candidates:
 """
 import re
 import unicodedata
-from typing import Callable, Dict, Hashable, List, Mapping, Optional, Sequence, Union
+from typing import Callable, Dict, Hashable, List, Mapping, Optional, Sequence, Set, Union
 
 import numpy as np
 
@@ -201,6 +201,10 @@ def mmr_rerank(
     pool_size: Optional[int] = None,
     same_series: Optional[SimInput] = None,
     max_per_series: Optional[int] = None,
+    initial_series_mask: Optional[Union[Sequence[bool], Callable[[List[Hashable]], Sequence[bool]]]] = None,
+    initial_series_penalty: float = SERIES_PENALTY,
+    seed_groups: Optional[Sequence[int]] = None,
+    seed_coverage_bonus: float = 0.12,
 ) -> List[Hashable]:
     """MMR re-ranking of ``candidate_ids``.
 
@@ -209,6 +213,12 @@ def mmr_rerank(
     ids to their square similarity matrix. When ``same_series`` and ``max_per_series`` (>= 1) are
     provided with ``lam < 1``, candidates whose series already appears ``max_per_series`` times are
     deferred behind uncapped candidates (falling back if needed so up to k items are still returned).
+    When ``initial_series_mask`` is provided, candidates matching any input favorite's series start
+    with count 1 (so at most ``max_per_series - 1`` sequels appear) and initial penalty
+    ``initial_series_penalty``.
+    When ``seed_groups`` (>= 0 group index per candidate, -1 for none) is provided, the first item
+    picked from each uncovered seed group receives ``(1 - lam) * seed_coverage_bonus`` when its
+    normalized relevance ``r >= 0.25``.
     Returns at most k distinct ids; lam = 1 returns the top-k in the original order.
     """
     if not 0.0 <= lam <= 1.0:
@@ -223,10 +233,16 @@ def mmr_rerank(
         rel_all = np.asarray(relevance, dtype=float)
         if len(rel_all) != n_all:
             raise ValueError("relevance and candidate_ids differ in length")
+    seed_groups_arr: Optional[np.ndarray] = None
+    if seed_groups is not None:
+        seed_groups_arr = np.asarray(seed_groups, dtype=int)
+        if len(seed_groups_arr) != n_all:
+            raise ValueError("seed_groups and candidate_ids differ in length")
     order = np.argsort(-rel_all, kind="stable")              # ties keep the original order
     m = min(n_all, pool_size or candidate_pool_size(k))
     pool = order[:m]
     pool_ids = [ids[i] for i in pool]
+    seed_pool = seed_groups_arr[pool] if seed_groups_arr is not None else None
     k = min(int(k), m)
     if k <= 0:
         return []
@@ -251,9 +267,26 @@ def mmr_rerank(
     selected: List[int] = []
     max_sim = np.zeros(m)
     same_selected = np.zeros(m, dtype=int)
+    if initial_series_mask is not None:
+        init_raw = (
+            initial_series_mask(pool_ids)
+            if callable(initial_series_mask)
+            else np.asarray(initial_series_mask, dtype=bool)[pool]
+        )
+        init_mask = np.asarray(init_raw, dtype=bool)
+        if init_mask.shape == (m,):
+            same_selected = init_mask.astype(int)
+            max_sim = np.where(init_mask, float(initial_series_penalty), 0.0)
+    covered_seeds: Set[int] = set()
     available = np.ones(m, dtype=bool)
     for _ in range(k):
         score = lam * r - (1.0 - lam) * max_sim
+        if seed_pool is not None and seed_coverage_bonus > 0.0:
+            cov_step = (1.0 - lam) * float(seed_coverage_bonus)
+            for idx in range(m):
+                sg = int(seed_pool[idx])
+                if sg >= 0 and sg not in covered_seeds and r[idx] >= 0.25:
+                    score[idx] += cov_step
         if cap is not None:
             eligible = available & (same_selected < cap)
             mask = eligible if eligible.any() else available
@@ -263,6 +296,8 @@ def mmr_rerank(
         best = int(np.argmax(score))                       # first max -> original order on ties
         selected.append(best)
         available[best] = False
+        if seed_pool is not None and int(seed_pool[best]) >= 0:
+            covered_seeds.add(int(seed_pool[best]))
         max_sim = np.maximum(max_sim, matrix[best])
         if series_mat is not None:
             same_selected += series_mat[best].astype(int)

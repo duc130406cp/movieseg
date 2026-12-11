@@ -10,6 +10,7 @@ from src.fetch_tmdb import (
     map_tmdb_genres,
     merge_movie_records,
     normalize_tmdb_movie,
+    refresh_vn_theatrical_status,
 )
 
 
@@ -206,3 +207,196 @@ def test_enrich_english_titles_updates_non_english_and_keeps_english(monkeypatch
     assert movies[0]["english_title"] == "The Matrix"
     assert movies[1]["english_title"] == "Your Name."
     assert movies[2]["english_title"] == "Mai"
+
+
+def test_refresh_vn_theatrical_status_preserves_order(tmp_path: Path, monkeypatch):
+    import json
+    import src.fetch_tmdb as fetch_tmdb
+
+    catalog_file = tmp_path / "vn_movies.json"
+    initial_movies = [
+        {
+            "movie_id": TMDB_MOVIE_ID_OFFSET + 101,
+            "tmdb_id": 101,
+            "title": "Old Showing (2026)",
+            "genres": ["Action"],
+            "tmdb_genres": ["Action"],
+            "release_date": "2026-10-30",
+            "release_status": "now_showing",
+            "is_vietnamese": False,
+            "vote_average": 6.5,
+            "vote_count": 20,
+            "popularity": 12.0,
+            "source": "tmdb",
+            "fetched_at": "2026-12-03T00:00:00Z",
+        },
+        {
+            "movie_id": TMDB_MOVIE_ID_OFFSET + 202,
+            "tmdb_id": 202,
+            "title": "Coming To Showing (2026)",
+            "genres": ["Drama"],
+            "tmdb_genres": ["Drama"],
+            "release_date": "2026-12-11",
+            "release_status": "coming_soon",
+            "is_vietnamese": True,
+            "vote_average": 0.0,
+            "vote_count": 0,
+            "popularity": 5.0,
+            "source": "tmdb",
+            "fetched_at": "2026-12-03T00:00:00Z",
+        },
+        {
+            "movie_id": TMDB_MOVIE_ID_OFFSET + 303,
+            "tmdb_id": 303,
+            "title": "Catalog To Upcoming (2027)",
+            "genres": ["Animation", "Comedy"],
+            "tmdb_genres": ["Animation", "Comedy"],
+            "release_date": "2027-01-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 0.0,
+            "vote_count": 0,
+            "popularity": 9.0,
+            "source": "tmdb",
+            "fetched_at": "2026-12-03T00:00:00Z",
+        },
+    ]
+    original_ids = [m["movie_id"] for m in initial_movies]
+    catalog_file.write_text(
+        json.dumps(
+            {"meta": {"source": "tmdb", "n_movies": 3}, "movies": initial_movies},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(fetch_tmdb, "get_tmdb_auth", lambda env_path: ({"accept": "application/json"}, None))
+
+    def fake_paginated(session, endpoint, headers, api_key, base_params, max_pages, **kwargs):
+        if endpoint == "/movie/now_playing":
+            return [
+                {
+                    "id": 202,
+                    "title": "Coming To Showing",
+                    "release_date": "2026-12-11",
+                    "vote_average": 8.1,
+                    "vote_count": 15,
+                    "popularity": 42.5,
+                },
+                {
+                    "id": 999,
+                    "title": "Brand New Live Movie",
+                    "release_date": "2026-12-10",
+                    "vote_average": 7.0,
+                    "vote_count": 8,
+                    "popularity": 30.0,
+                },
+            ]
+        if endpoint == "/movie/upcoming":
+            return [
+                {
+                    "id": 303,
+                    "title": "Catalog To Upcoming",
+                    "release_date": "2027-01-01",
+                    "vote_average": 0.0,
+                    "vote_count": 0,
+                    "popularity": 18.25,
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(fetch_tmdb, "_fetch_paginated", fake_paginated)
+    monkeypatch.setattr(
+        fetch_tmdb,
+        "_verify_vn_theatrical_releases",
+        lambda session, raw_items, headers, api_key, label: (list(raw_items), set()),
+    )
+
+    summary = refresh_vn_theatrical_status(out_path=catalog_file)
+    updated = json.loads(catalog_file.read_text(encoding="utf-8"))
+
+    assert [m["movie_id"] for m in updated["movies"]] == original_ids
+    assert updated["movies"][0]["release_status"] == "catalog"
+    assert updated["movies"][1]["release_status"] == "now_showing"
+    assert updated["movies"][1]["popularity"] == 42.5
+    assert updated["movies"][1]["vote_count"] == 15
+    assert updated["movies"][1]["vote_average"] == 8.1
+    assert updated["movies"][2]["release_status"] == "coming_soon"
+    assert updated["movies"][2]["popularity"] == 18.25
+    assert updated["meta"]["counts_by_status"] == {"now_showing": 1, "coming_soon": 1, "catalog": 1}
+    assert len(summary["transitions"]) == 3
+    assert summary["preserved_on_error"] == []
+    assert len(summary["untracked_now_showing"]) == 1
+    assert summary["untracked_now_showing"][0]["tmdb_id"] == 999
+    assert summary["untracked_coming_soon"] == []
+
+
+def test_refresh_status_preserves_movie_on_verification_error(tmp_path: Path, monkeypatch):
+    import json
+    import src.fetch_tmdb as fetch_tmdb
+
+    catalog_file = tmp_path / "vn_movies.json"
+    initial_movies = [
+        {
+            "movie_id": TMDB_MOVIE_ID_OFFSET + 101,
+            "tmdb_id": 101,
+            "title": "Flaky Release Verify (2026)",
+            "genres": ["Action"],
+            "tmdb_genres": ["Action"],
+            "release_date": "2026-12-01",
+            "release_status": "now_showing",
+            "is_vietnamese": False,
+            "vote_average": 7.0,
+            "vote_count": 10,
+            "popularity": 15.0,
+            "source": "tmdb",
+            "fetched_at": "2026-12-03T00:00:00Z",
+        },
+        {
+            "movie_id": TMDB_MOVIE_ID_OFFSET + 202,
+            "tmdb_id": 202,
+            "title": "Verified Active (2026)",
+            "genres": ["Drama"],
+            "tmdb_genres": ["Drama"],
+            "release_date": "2026-12-05",
+            "release_status": "coming_soon",
+            "is_vietnamese": True,
+            "vote_average": 7.5,
+            "vote_count": 5,
+            "popularity": 20.0,
+            "source": "tmdb",
+            "fetched_at": "2026-12-03T00:00:00Z",
+        },
+    ]
+    catalog_file.write_text(
+        json.dumps({"meta": {"source": "tmdb", "n_movies": 2}, "movies": initial_movies}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(fetch_tmdb, "get_tmdb_auth", lambda env_path: ({"accept": "application/json"}, None))
+
+    def fake_paginated(session, endpoint, headers, api_key, base_params, max_pages, **kwargs):
+        if endpoint == "/movie/now_playing":
+            return [
+                {"id": 101, "title": "Flaky", "poster_path": "/a.jpg", "genre_ids": [28]},
+                {"id": 202, "title": "Verified Active", "poster_path": "/b.jpg", "genre_ids": [18], "release_date": "2026-12-05"},
+            ]
+        return []
+
+    def fake_request_json(session, endpoint, headers, api_key, params, **kwargs):
+        if endpoint == "/movie/101/release_dates":
+            raise RuntimeError("timeout")
+        if endpoint == "/movie/202/release_dates":
+            return {"results": [{"iso_3166_1": "VN", "release_dates": [{"type": 3, "release_date": "2026-12-05T00:00:00Z"}]}]}
+        return {}
+
+    monkeypatch.setattr(fetch_tmdb, "_fetch_paginated", fake_paginated)
+    monkeypatch.setattr(fetch_tmdb, "_request_json", fake_request_json)
+
+    summary = refresh_vn_theatrical_status(out_path=catalog_file)
+    updated = json.loads(catalog_file.read_text(encoding="utf-8"))
+
+    assert updated["movies"][0]["release_status"] == "now_showing"
+    assert updated["movies"][1]["release_status"] == "now_showing"
+    assert len(summary["preserved_on_error"]) == 1
+    assert summary["preserved_on_error"][0]["tmdb_id"] == 101

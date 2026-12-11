@@ -10,7 +10,7 @@
   --border-strong: rgba(15, 23, 42, 0.18);
   --text-primary: #111827;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #5b6779;
   --accent: #2563eb;
   --accent-fg: #ffffff;
   --accent-soft: rgba(37, 99, 235, 0.08);
@@ -20,6 +20,8 @@
   --positive-border: rgba(21, 128, 61, 0.25);
   --warning: #b45309;
   --negative: #dc2626;
+  --negative-soft: rgba(220, 38, 38, 0.08);
+  --negative-border: rgba(220, 38, 38, 0.28);
   --chart-grid: rgba(15, 23, 42, 0.08);
   --chart-bar: #94a3b8;
   --chart-bar-muted: #cbd5e1;
@@ -34,7 +36,7 @@
   --border-strong: rgba(241, 245, 249, 0.18);
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
-  --text-muted: #7b8798;
+  --text-muted: #8a96a8;
   --accent: #60a5fa;
   --accent-fg: #0f1115;
   --accent-soft: rgba(96, 165, 250, 0.12);
@@ -44,6 +46,8 @@
   --positive-border: rgba(52, 211, 153, 0.28);
   --warning: #fbbf24;
   --negative: #f87171;
+  --negative-soft: rgba(248, 113, 113, 0.12);
+  --negative-border: rgba(248, 113, 113, 0.3);
   --chart-grid: rgba(241, 245, 249, 0.08);
   --chart-bar: #475569;
   --chart-bar-muted: #334155;

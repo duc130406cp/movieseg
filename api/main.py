@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import re
 import time
-from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 import unicodedata
 import joblib
 import numpy as np
@@ -631,17 +631,22 @@ def _get_genre_rules_list() -> List[Dict[str, Any]]:
 
 
 def _find_matching_genre_rule(
-    item_genres: List[str],
+    item_genres: Iterable[str],
     favorite_genres: Set[str],
+    rules: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Return highest-lift genre rule where antecedent is in user's selected genres and consequent is in item's genres."""
     if not favorite_genres or not item_genres:
         return None
-    item_set = set(item_genres)
-    rules = _get_genre_rules_list()
+    item_set = item_genres if isinstance(item_genres, (set, frozenset)) else set(item_genres)
+    if not item_set:
+        return None
+    rule_list = _get_genre_rules_list() if rules is None else rules
+    if not rule_list:
+        return None
     best_novel: Optional[Dict[str, Any]] = None
     best_any: Optional[Dict[str, Any]] = None
-    for r in rules:
+    for r in rule_list:
         if r["ant_set"] <= favorite_genres and r["con_set"] <= item_set:
             if best_any is None:
                 best_any = r
@@ -658,6 +663,16 @@ def _find_matching_genre_rule(
         "confidence": chosen["confidence"],
         "support": chosen["support"],
     }
+
+
+def _tmdb_genre_weight(genre_name: str, tmdb_genres: Iterable[Any]) -> float:
+    """Downweight Children's when TMDB 'Family' tags adult/family dramas or romances rather than kids/animation."""
+    if genre_name != "Children's" or not tmdb_genres:
+        return 1.0
+    tg_set = {str(g).strip() for g in tmdb_genres if str(g).strip()}
+    if "Family" in tg_set and "Animation" not in tg_set and (tg_set & {"Drama", "Comedy", "Romance"}):
+        return 0.25
+    return 1.0
 
 
 def _find_matching_rule(
@@ -830,12 +845,13 @@ def _get_tmdb_content_index(vn_movies: List[Dict[str, Any]], all_genres: List[st
     idf_vec = np.log((max(1, n_items) + 1.0) / (df_counts + 1.0)) + 1.0
     raw_genre_mat = np.zeros((n_items, n_genres), dtype=float)
     idf_genre_mat = np.zeros((n_items, n_genres), dtype=float)
-    for idx, g_list in enumerate(ml_genres_rows):
+    for idx, (g_list, tg_set) in enumerate(zip(ml_genres_rows, tmdb_genre_sets)):
         for g in g_list:
             if g in genre_pos:
                 pos = genre_pos[g]
-                raw_genre_mat[idx, pos] = 1.0
-                idf_genre_mat[idx, pos] = idf_vec[pos]
+                w = _tmdb_genre_weight(g, tg_set)
+                raw_genre_mat[idx, pos] = w
+                idf_genre_mat[idx, pos] = w * idf_vec[pos]
     raw_norms = np.linalg.norm(raw_genre_mat, axis=1, keepdims=True)
     raw_genre_unit = np.divide(raw_genre_mat, raw_norms, out=np.zeros_like(raw_genre_mat), where=raw_norms > 0)
     idf_norms = np.linalg.norm(idf_genre_mat, axis=1, keepdims=True)
@@ -860,6 +876,7 @@ def _get_tmdb_content_index(vn_movies: List[Dict[str, Any]], all_genres: List[st
         "genre_pos": genre_pos,
         "idf_vec": idf_vec,
         "ml_genres_rows": ml_genres_rows,
+        "ml_genre_sets": [frozenset(g) for g in ml_genres_rows],
         "tmdb_genre_sets": tmdb_genre_sets,
         "raw_genre_unit": raw_genre_unit,
         "idf_genre_unit": idf_genre_unit,
@@ -1020,10 +1037,11 @@ def _ml_series_keys(mids: List[int]) -> List[Optional[str]]:
     return [index["keys"][index["row"][int(mid)]] if int(mid) in index["row"] else None for mid in mids]
 
 
-def _tmdb_series_key_pair(movie: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+def _tmdb_series_key_pair(movie: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     k_title = series_key(str(movie.get("title") or ""))
     k_orig = series_key(str(movie.get("original_title") or ""))
-    return (k_title, k_orig)
+    k_eng = series_key(str(movie.get("english_title") or ""))
+    return (k_title, k_orig, k_eng)
 
 
 def _tmdb_mmr_similarity(rows: List[int], vn_movies: List[Dict[str, Any]], tmdb_idx: Dict[str, Any]) -> np.ndarray:
@@ -1063,6 +1081,14 @@ def _model_relevance(rec_model: Any, user_id: int, mids: List[int]) -> Optional[
     return [float(scores[item_map[mid]]) for mid in mids]
 
 
+def _item_matches_series_keys(item: Any, fav_keys: Set[str]) -> bool:
+    if isinstance(item, str):
+        return item in fav_keys
+    if isinstance(item, (tuple, list, set, frozenset)):
+        return any(isinstance(k, str) and k in fav_keys for k in item)
+    return False
+
+
 def _mmr_select(
     rows: List[Any],
     k: int,
@@ -1070,25 +1096,43 @@ def _mmr_select(
     relevance: Optional[List[float]],
     sim_fn,
     series_fn=None,
+    fav_series_keys: Optional[Set[str]] = None,
+    seed_groups: Optional[List[int]] = None,
+    seed_coverage_bonus: float = 0.14,
 ) -> List[Any]:
     """Top-k of an already ranked list; for lam < 1 MMR over its first M = max(40, 3k) entries."""
     if lam >= 1.0:
         return list(rows[:k])
-    pool = list(rows[: candidate_pool_size(k)])
-    rel = list(relevance[: len(pool)]) if relevance is not None else None
+    if seed_groups is not None:
+        pool = list(rows)
+        pool_size: Optional[int] = len(pool)
+        rel = list(relevance[:pool_size]) if relevance is not None else None
+    else:
+        pool = list(rows[: candidate_pool_size(k)])
+        pool_size = None
+        rel = list(relevance[: len(pool)]) if relevance is not None else None
     same_series = None
     max_per_series = None
+    initial_series_mask = None
     if series_fn is not None and lam <= SERIES_CAP_MAX_LAMBDA:
         same_series = lambda idx: series_matrix(series_fn([pool[i] for i in idx]))
         max_per_series = DEFAULT_MAX_PER_SERIES
+        if fav_series_keys:
+            initial_series_mask = lambda idx: [
+                _item_matches_series_keys(item, fav_series_keys) for item in series_fn([pool[i] for i in idx])
+            ]
     picked = mmr_rerank(
         list(range(len(pool))),
         rel,
         lambda idx: sim_fn([pool[i] for i in idx]),
         k,
         lam,
+        pool_size=pool_size,
         same_series=same_series,
         max_per_series=max_per_series,
+        initial_series_mask=initial_series_mask,
+        seed_groups=seed_groups,
+        seed_coverage_bonus=seed_coverage_bonus,
     )
     return [pool[i] for i in picked]
 
@@ -1505,6 +1549,11 @@ def get_recommendations(
         raw_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=n_fetch + len(watched_ids))]
         rec_ids = [x for x in raw_ids if x not in watched_ids][:n_fetch]
     if mmr_lambda < 1.0:
+        liked_series_keys = {
+            sk
+            for sk in (series_key(str(artifacts.get("movies_dict", {}).get(mid, {}).get("title", ""))) for mid in liked_ids)
+            if sk
+        }
         rec_ids = _mmr_select(
             rec_ids,
             k,
@@ -1512,6 +1561,7 @@ def get_recommendations(
             _model_relevance(rec_model, user_id, rec_ids),
             _ml_mmr_similarity,
             series_fn=_ml_series_keys,
+            fav_series_keys=liked_series_keys,
         )
 
     movies_dict = artifacts.get("movies_dict", {})
@@ -1559,22 +1609,31 @@ def cold_start_recommend(request: ColdStartRequest):
     if not cluster_model or not cluster_mf or not all_genres:
         raise HTTPException(status_code=503, detail="Required artifacts not loaded")
 
-    genre_counts = {g: 0 for g in all_genres}
+    genre_counts: Dict[str, float] = {g: 0.0 for g in all_genres}
     valid_favs: Set[int] = set()
     valid_ml_favs: Set[int] = set()
+    fav_series_keys: Set[str] = set()
     unique_fav_ids = list(dict.fromkeys(int(mid) for mid in request.favorite_movie_ids))
     for mid in unique_fav_ids:
         if mid in movies_dict:
             valid_favs.add(mid)
             valid_ml_favs.add(mid)
+            sk = series_key(str(movies_dict[mid].get("title", "")))
+            if sk:
+                fav_series_keys.add(sk)
             for g in _genres_to_list(movies_dict[mid].get("genres", "")):
                 if g in genre_counts:
-                    genre_counts[g] += 1
+                    genre_counts[g] += 1.0
         elif mid in vn_movies_dict:
             valid_favs.add(mid)
-            for g in _genres_to_list(vn_movies_dict[mid].get("genres", [])):
+            m_fav = vn_movies_dict[mid]
+            for sk in _tmdb_series_key_pair(m_fav):
+                if sk:
+                    fav_series_keys.add(sk)
+            tg_list = m_fav.get("tmdb_genres") or []
+            for g in _genres_to_list(m_fav.get("genres", [])):
                 if g in genre_counts:
-                    genre_counts[g] += 1
+                    genre_counts[g] += _tmdb_genre_weight(g, tg_list)
 
     total_genres = sum(genre_counts.values())
     if total_genres > 0:
@@ -1760,6 +1819,7 @@ def cold_start_recommend(request: ColdStartRequest):
                 [round(row[0], 6) for row in pool],
                 _ml_mmr_similarity,
                 series_fn=_ml_series_keys,
+                fav_series_keys=fav_series_keys,
             )
         else:
             rec_ids = [row[3] for row in ranked[: request.k]]
@@ -1786,7 +1846,13 @@ def cold_start_recommend(request: ColdStartRequest):
             rec_ids = [int(x) for x in c_model.recommend(user_id=-1, k=n_fetch, exclude_items=valid_ml_favs)]
         if request.mmr_lambda < 1.0:
             rec_ids = _mmr_select(
-                rec_ids, request.k, request.mmr_lambda, None, _ml_mmr_similarity, series_fn=_ml_series_keys
+                rec_ids,
+                request.k,
+                request.mmr_lambda,
+                None,
+                _ml_mmr_similarity,
+                series_fn=_ml_series_keys,
+                fav_series_keys=fav_series_keys,
             )
 
     posters = artifacts.get("movie_posters", {})
@@ -1877,6 +1943,7 @@ def recommend_new_releases(
     genre_pos = tmdb_idx["genre_pos"]
     idf_vec = tmdb_idx["idf_vec"]
     ml_genres_rows = tmdb_idx["ml_genres_rows"]
+    ml_genre_sets = tmdb_idx["ml_genre_sets"]
     tmdb_genre_sets = tmdb_idx["tmdb_genre_sets"]
     raw_genre_unit = tmdb_idx["raw_genre_unit"]
     idf_genre_unit = tmdb_idx["idf_genre_unit"]
@@ -1890,45 +1957,69 @@ def recommend_new_releases(
     if favorite_movie_ids:
         for tok in favorite_movie_ids.split(","):
             tok = tok.strip()
-            if tok.lstrip("-").isdigit():
+            if not tok:
+                continue
+            try:
                 parsed_fav_ids.append(int(tok))
+            except ValueError:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid movie_id in favorite_movie_ids: '{tok}'",
+                )
     elif user_id is not None:
         u_hist = _get_user_history(user_id)
+        user_clusters = artifacts.get("user_clusters", {})
+        users_dict = artifacts.get("users_dict", {})
+        if (
+            (user_clusters or users_dict)
+            and not u_hist
+            and user_id not in user_clusters
+            and user_id not in users_dict
+        ):
+            raise HTTPException(status_code=404, detail=f"User {user_id} not found")
         parsed_fav_ids = [mid for mid, r in u_hist.items() if r >= 4.0]
         if cluster_id is None:
-            resolved_cluster = artifacts.get("user_clusters", {}).get(user_id)
+            resolved_cluster = user_clusters.get(user_id)
             if resolved_cluster is not None:
                 cluster_id = int(resolved_cluster)
                 centroid = _get_cluster_genre_centroid(cluster_id, all_genres)
     parsed_fav_ids = list(dict.fromkeys(parsed_fav_ids))
 
-    genre_counts = {g: 0 for g in all_genres}
+    genre_counts: Dict[str, float] = {g: 0.0 for g in all_genres}
     selected_tmdb_mids: Set[int] = set()
     selected_tmdb_ids: Set[int] = set()
     selected_tmdb_rows: List[int] = []
     selected_tmdb_genres: Set[str] = set()
+    selected_series_keys: Set[str] = set()
     lang_counts: Dict[str, int] = {}
     valid_fav_count = 0
 
     for mid in parsed_fav_ids:
         if mid in movies_dict:
             valid_fav_count += 1
+            sk = series_key(str(movies_dict[mid].get("title", "")))
+            if sk:
+                selected_series_keys.add(sk)
             for g in _genres_to_list(movies_dict[mid].get("genres", "")):
                 if g in genre_counts:
-                    genre_counts[g] += 1
+                    genre_counts[g] += 1.0
         elif mid in vn_movies_dict:
             valid_fav_count += 1
             m_fav = vn_movies_dict[mid]
             selected_tmdb_mids.add(mid)
             if m_fav.get("tmdb_id") is not None:
                 selected_tmdb_ids.add(int(m_fav["tmdb_id"]))
+            for sk in _tmdb_series_key_pair(m_fav):
+                if sk:
+                    selected_series_keys.add(sk)
             row_i = mid_to_row.get(mid)
             if row_i is not None:
                 selected_tmdb_rows.append(row_i)
+            tg_list = m_fav.get("tmdb_genres") or []
             for g in _genres_to_list(m_fav.get("genres", [])):
                 if g in genre_counts:
-                    genre_counts[g] += 1
-            for tg in m_fav.get("tmdb_genres") or []:
+                    genre_counts[g] += _tmdb_genre_weight(g, tg_list)
+            for tg in tg_list:
                 tg_s = str(tg).strip()
                 if tg_s:
                     selected_tmdb_genres.add(tg_s)
@@ -2073,10 +2164,10 @@ def recommend_new_releases(
         }
         total_focus = sum(focus_weights.values()) or 1.0
 
-        # Language affinity from selected TMDB movies
+        # Softened language affinity from selected TMDB movies (preserves mixed tastes like Anime + VN)
         total_lang_votes = sum(lang_counts.values())
         lang_shares = (
-            {lang: cnt / total_lang_votes for lang, cnt in lang_counts.items()}
+            {lang: min(1.0, (cnt / total_lang_votes) ** 0.5) for lang, cnt in lang_counts.items()}
             if total_lang_votes > 0
             else {}
         )
@@ -2092,34 +2183,59 @@ def recommend_new_releases(
                 query_vec = query_vec / q_norm
                 text_sims = np.asarray(tfidf_matrix.dot(query_vec)).ravel()
 
-        # Semantic profile e_u: mean embedding of the selected TMDB movies, or (MovieLens-only
-        # favourites) of the TMDB movies whose IDF genre vector best matches the user's genre profile.
+        # Semantic profile: Mean + Max pooling over selected TMDB movies (preserves multi-taste profiles),
+        # or centroid of top-50 IDF genre matches when only MovieLens favorites are selected.
         sem_cos: Optional[np.ndarray] = None
         emb_matrix = _tmdb_embedding_matrix(vn_movies)
         if emb_matrix is not None:
             if has_tmdb_favs:
                 profile_rows = np.asarray(selected_tmdb_rows, dtype=int)
+                e_u = emb_matrix[profile_rows].mean(axis=0)
+                e_u_norm = float(np.linalg.norm(e_u))
+                if e_u_norm > 0.0:
+                    cos_mean = emb_matrix @ (e_u / e_u_norm)
+                    if len(profile_rows) > 1:
+                        cos_max = (emb_matrix @ emb_matrix[profile_rows].T).max(axis=1)
+                        sem_cos = 0.55 * cos_mean + 0.45 * cos_max
+                    else:
+                        sem_cos = cos_mean
             else:
                 genre_cos_all = idf_genre_unit @ target_unit
                 log_pop_all = np.log1p([max(0.0, float(m.get("popularity") or 0.0)) for m in vn_movies])
                 profile_rows = np.lexsort((-log_pop_all, -genre_cos_all))[:SEMANTIC_PROFILE_TOP_N]
-            e_u = emb_matrix[profile_rows].mean(axis=0)
-            e_u_norm = float(np.linalg.norm(e_u))
-            if e_u_norm > 0.0:
-                sem_cos = emb_matrix @ (e_u / e_u_norm)
-        # Semantic term = min-max of cos(e'_u, e'_i) over this request's candidates (0.5 if all equal).
+                e_u = emb_matrix[profile_rows].mean(axis=0)
+                e_u_norm = float(np.linalg.norm(e_u))
+                if e_u_norm > 0.0:
+                    sem_cos = emb_matrix @ (e_u / e_u_norm)
+        # Normalize semantic_score across all non-favorite TMDB items BEFORE category filtering
+        # so switching between All / Đang chiếu / Sắp chiếu keeps semantic scores calibrated consistently.
         sem_norm: Optional[np.ndarray] = None
         sem_reason_threshold = 1.0
-        if sem_cos is not None and candidate_indices:
-            sem_norm = np.zeros(len(vn_movies), dtype=float)
-            sem_norm[candidate_indices] = minmax01(sem_cos[candidate_indices])
-            sem_reason_threshold = float(np.quantile(sem_norm[candidate_indices], 0.9))
+        if sem_cos is not None:
+            if is_personalized:
+                all_non_fav_indices = [
+                    idx
+                    for idx, m in enumerate(vn_movies)
+                    if int(m.get("movie_id", 1_000_000 + int(m.get("tmdb_id", 0)))) not in selected_tmdb_mids
+                    and int(m.get("tmdb_id", m.get("movie_id", 0))) not in selected_tmdb_ids
+                ]
+            else:
+                all_non_fav_indices = list(candidate_indices)
+            if all_non_fav_indices:
+                sem_norm = np.zeros(len(vn_movies), dtype=float)
+                sem_norm[all_non_fav_indices] = minmax01(sem_cos[all_non_fav_indices])
+                sem_reason_threshold = float(np.quantile(sem_norm[all_non_fav_indices], 0.9))
         w_sem = SEMANTIC_TIER1_WEIGHTS
+
+        applicable_genre_rules = [
+            r for r in _get_genre_rules_list() if r["ant_set"] <= user_selected_genres
+        ]
 
         scored_personal: List[tuple] = []
         for row_idx in candidate_indices:
             m = vn_movies[row_idx]
             ml_genres = ml_genres_rows[row_idx]
+            ml_gset = ml_genre_sets[row_idx]
             cos_idf = max(0.0, min(1.0, float(np.dot(target_unit, idf_genre_unit[row_idx]))))
             focus_hit = sum(focus_weights.get(g, 0.0) for g in ml_genres) / total_focus
             genre_sim = 0.72 * cos_idf + 0.28 * focus_hit
@@ -2153,7 +2269,11 @@ def recommend_new_releases(
             else:
                 status_boost = 0.0
 
-            genre_rule = _find_matching_genre_rule(ml_genres, user_selected_genres)
+            genre_rule = (
+                _find_matching_genre_rule(ml_gset, user_selected_genres, rules=applicable_genre_rules)
+                if applicable_genre_rules
+                else None
+            )
             rule_boost = (
                 0.02 * min(1.0, max(0.0, (genre_rule["lift"] - 1.0) / 4.0))
                 if genre_rule is not None
@@ -2163,15 +2283,19 @@ def recommend_new_releases(
             sem_val: Optional[float] = None
             if sem_norm is not None:
                 sem_val = float(sem_norm[row_idx])
-                genre_sim = cos_idf
-                pop_log = max(0.0, min(1.0, math.log1p(popularity) / max_log_pop))
+                catalog_penalty = 0.0
+                if status == "catalog" and vote_cnt == 0:
+                    has_overview = bool(str(m.get("overview") or "").strip())
+                    catalog_penalty = 0.05 if not has_overview else 0.015
                 combined_score = (
                     w_sem["semantic"] * sem_val
-                    + w_sem["genre"] * cos_idf
+                    + w_sem["genre"] * genre_sim
                     + w_sem["lang"] * lang_aff
                     + w_sem["quality"] * tmdb_quality
-                    + w_sem["pop"] * pop_log
+                    + w_sem["pop"] * pop_norm
                     + status_boost
+                    + rule_boost
+                    - catalog_penalty
                 )
             elif has_tmdb_favs:
                 combined_score = (
@@ -2210,13 +2334,67 @@ def recommend_new_releases(
 
         scored_personal.sort(key=lambda row: (row[0], row[1], row[2]))
         row_of = {id(vn_movies[r]): r for r in candidate_indices}
+        pool_rows: Optional[List[tuple]] = None
+        seed_groups_for_pool: Optional[List[int]] = None
+        if has_tmdb_favs and len(selected_tmdb_rows) > 1 and mmr_lambda < 1.0 and candidate_indices:
+            cand_arr = np.asarray(candidate_indices, dtype=int)
+            seed_rows_arr = np.asarray(selected_tmdb_rows, dtype=int)
+            seed_genre_mat = idf_genre_unit[cand_arr] @ idf_genre_unit[seed_rows_arr].T
+            seed_sem_mat = (
+                emb_matrix[cand_arr] @ emb_matrix[seed_rows_arr].T
+                if emb_matrix is not None
+                else np.zeros_like(seed_genre_mat)
+            )
+            cand_langs = [str(vn_movies[r].get("original_language") or "").strip().lower() for r in candidate_indices]
+            seed_langs = [str(vn_movies[r].get("original_language") or "").strip().lower() for r in selected_tmdb_rows]
+            same_lang_mat = np.array(
+                [[1.0 if (cl and cl == sl) else 0.0 for sl in seed_langs] for cl in cand_langs],
+                dtype=float,
+            )
+            seed_score_mat = 0.55 * seed_sem_mat + 0.30 * seed_genre_mat + 0.15 * same_lang_mat
+            row_to_cand_pos = {r: pos for pos, r in enumerate(candidate_indices)}
+            row_to_personal_entry = {row_of[id(entry[8])]: entry for entry in scored_personal}
+
+            pool_rows = list(scored_personal[: candidate_pool_size(k)])
+            seen_pool_rows = {row_of[id(entry[8])] for entry in pool_rows}
+            for s_idx in range(len(selected_tmdb_rows)):
+                order_s = np.argsort(-seed_score_mat[:, s_idx], kind="stable")
+                added = 0
+                for cand_pos in order_s:
+                    r_idx = candidate_indices[int(cand_pos)]
+                    if r_idx in seen_pool_rows:
+                        continue
+                    entry = row_to_personal_entry.get(r_idx)
+                    if entry is None or entry[4] < 0.35:
+                        continue
+                    pool_rows.append(entry)
+                    seen_pool_rows.add(r_idx)
+                    added += 1
+                    if added >= 4:
+                        break
+
+            seed_groups_for_pool = []
+            for entry in pool_rows:
+                cand_pos = row_to_cand_pos[row_of[id(entry[8])]]
+                best_s = int(np.argmax(seed_score_mat[cand_pos]))
+                seed_groups_for_pool.append(best_s if float(seed_score_mat[cand_pos, best_s]) >= 0.45 else -1)
+
+        mmr_input_rows = pool_rows if pool_rows is not None else scored_personal
+        mmr_rel_slice = (
+            [-row[0] for row in pool_rows]
+            if pool_rows is not None
+            else [-row[0] for row in scored_personal[: candidate_pool_size(k)]]
+        )
         top_personal = _mmr_select(
-            scored_personal,
+            mmr_input_rows,
             k,
             mmr_lambda,
-            [-row[0] for row in scored_personal[: candidate_pool_size(k)]],
+            mmr_rel_slice,
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[8])] for r in rows], vn_movies, tmdb_idx),
             series_fn=lambda rows: [_tmdb_series_key_pair(r[8]) for r in rows],
+            fav_series_keys=selected_series_keys,
+            seed_groups=seed_groups_for_pool,
+            seed_coverage_bonus=0.80,
         )
         for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m, sem_val in top_personal:
             status = str(m.get("release_status") or "catalog")

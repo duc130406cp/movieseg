@@ -219,3 +219,44 @@ def test_minmax01_constant_and_regular():
         np.testing.assert_allclose(minmax01([0.7, 0.7, 0.7]), [0.5, 0.5, 0.5])
         np.testing.assert_allclose(minmax01([3.0]), [0.5])
     assert minmax01([]).size == 0
+
+
+def test_mmr_initial_series_mask_limits_favorite_sequels_to_one():
+    ids = [f"fav_{i}" for i in range(4)] + [f"other_{i}" for i in range(10)]
+    rel = np.array([10.0, 9.9, 9.8, 9.7] + list(np.linspace(9.5, 8.0, 10)))
+    keys = ["the conjuring"] * 4 + [None] * 10
+    same = series_matrix(keys)
+    sim = np.clip(np.eye(len(ids)) + 0.7 * same, 0.0, 1.0)
+    init_mask = [k == "the conjuring" for k in keys]
+
+    out = mmr_rerank(
+        ids,
+        rel,
+        sim,
+        10,
+        0.75,
+        same_series=same,
+        max_per_series=2,
+        initial_series_mask=init_mask,
+    )
+    assert len(out) == 10
+    # Because favorite series starts with count=1 under max_per_series=2, at most 1 sequel enters top-10
+    assert sum(x.startswith("fav_") for x in out) <= 1
+
+
+def test_mmr_seed_coverage_bonus_diversifies_multi_taste():
+    # Pool where group 0 fills top ranks and group 1 has good relevance (r >= 0.25) just below top-5
+    ids = [f"g0_{i}" for i in range(10)] + [f"g1_{i}" for i in range(4)]
+    rel = np.array([1.0 - 0.02 * i for i in range(10)] + [0.80, 0.78, 0.76, 0.68])
+    sim = np.eye(len(ids))
+    # Intra-group similarity among group 0 items
+    sim[:10, :10] += 0.50
+    np.fill_diagonal(sim, 1.0)
+    seed_groups = [0] * 10 + [1] * 4
+
+    out_no_cov = mmr_rerank(ids, rel, sim, k=5, lam=0.75, pool_size=len(ids))
+    out_with_cov = mmr_rerank(
+        ids, rel, sim, k=5, lam=0.75, pool_size=len(ids), seed_groups=seed_groups, seed_coverage_bonus=0.80
+    )
+    assert not any(x.startswith("g1_") for x in out_no_cov)
+    assert any(x.startswith("g1_") for x in out_with_cov)

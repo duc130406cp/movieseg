@@ -15,7 +15,7 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 import requests
 
@@ -58,15 +58,20 @@ def extract_vn_theatrical_release_date(release_dates_payload: Mapping[str, Any])
     return min(vn_dates) if vn_dates else ""
 
 
-def _filter_vn_theatrical_releases(
+def _verify_vn_theatrical_releases(
     session: requests.Session,
     raw_items: Sequence[Mapping[str, Any]],
     headers: Dict[str, str],
     api_key: Optional[str],
     label: str,
-) -> List[Dict[str, Any]]:
-    """Verify each candidate via /movie/{id}/release_dates and keep only VN theatrical releases (type 2 or 3)."""
+) -> Tuple[List[Dict[str, Any]], Set[int]]:
+    """Verify each candidate via /movie/{id}/release_dates.
+
+    Returns (verified_theatrical_items, verification_failed_tids) so callers can distinguish
+    explicitly verified non-theatrical titles from transient verification errors.
+    """
     verified: List[Dict[str, Any]] = []
+    failed_tids: Set[int] = set()
     dropped = 0
     for item in raw_items:
         tid = item.get("id")
@@ -86,6 +91,7 @@ def _filter_vn_theatrical_releases(
             )
         except RuntimeError:
             dropped += 1
+            failed_tids.add(int(tid))
             continue
         vn_date = extract_vn_theatrical_release_date(payload)
         if vn_date is None:
@@ -95,7 +101,23 @@ def _filter_vn_theatrical_releases(
         if vn_date:
             updated["release_date"] = vn_date
         verified.append(updated)
-    print(f"  {label} VN theatrical verified (type 2/3): {len(verified)} kept, {dropped} dropped", flush=True)
+    print(
+        f"  {label} VN theatrical verified (type 2/3): {len(verified)} kept, {dropped} dropped "
+        f"({len(failed_tids)} failed)",
+        flush=True,
+    )
+    return verified, failed_tids
+
+
+def _filter_vn_theatrical_releases(
+    session: requests.Session,
+    raw_items: Sequence[Mapping[str, Any]],
+    headers: Dict[str, str],
+    api_key: Optional[str],
+    label: str,
+) -> List[Dict[str, Any]]:
+    """Verify each candidate via /movie/{id}/release_dates and keep only VN theatrical releases (type 2 or 3)."""
+    verified, _ = _verify_vn_theatrical_releases(session, raw_items, headers, api_key, label)
     return verified
 
 
@@ -522,20 +544,215 @@ def fetch_vn_movies(
     return payload
 
 
+def refresh_vn_theatrical_status(
+    out_path: Path = Path("models/artifacts/vn_movies.json"),
+    env_path: Path = Path(".env"),
+    now_playing_max_pages: int = 10,
+    upcoming_max_pages: int = 10,
+) -> Dict[str, Any]:
+    """Refresh now_showing/coming_soon/catalog statuses in-place, preserving movie_id order."""
+    out_path = Path(out_path)
+    if not out_path.exists():
+        raise FileNotFoundError(f"Catalog file not found: {out_path}")
+
+    raw_payload = json.loads(out_path.read_text(encoding="utf-8"))
+    if isinstance(raw_payload, dict):
+        movies: List[Dict[str, Any]] = list(raw_payload.get("movies") or [])
+        meta: Dict[str, Any] = dict(raw_payload.get("meta") or {})
+    else:
+        movies = list(raw_payload or [])
+        meta = {}
+
+    headers, api_key = get_tmdb_auth(env_path)
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    with requests.Session() as session:
+        print("Refreshing TMDB movie/now_playing (region=VN)...", flush=True)
+        now_playing_raw = _fetch_paginated(
+            session,
+            "/movie/now_playing",
+            headers=headers,
+            api_key=api_key,
+            base_params={"region": "VN", "language": "vi-VN"},
+            max_pages=now_playing_max_pages,
+        )
+        now_playing_verified, now_failed = _verify_vn_theatrical_releases(
+            session, now_playing_raw, headers=headers, api_key=api_key, label="now_playing"
+        )
+
+        print("Refreshing TMDB movie/upcoming (region=VN)...", flush=True)
+        upcoming_raw = _fetch_paginated(
+            session,
+            "/movie/upcoming",
+            headers=headers,
+            api_key=api_key,
+            base_params={"region": "VN", "language": "vi-VN"},
+            max_pages=upcoming_max_pages,
+        )
+        upcoming_verified, up_failed = _verify_vn_theatrical_releases(
+            session, upcoming_raw, headers=headers, api_key=api_key, label="upcoming"
+        )
+
+    if not now_playing_raw and not upcoming_raw:
+        raise RuntimeError(
+            "TMDB returned empty now_playing and upcoming lists; aborting refresh to protect existing statuses."
+        )
+
+    failed_tids = now_failed | up_failed
+    now_by_tid = {
+        int(m["id"]): m for m in now_playing_verified if m.get("id") is not None
+    }
+    up_by_tid = {
+        int(m["id"]): m
+        for m in upcoming_verified
+        if m.get("id") is not None and int(m["id"]) not in now_by_tid
+    }
+
+    existing_tids: set[int] = set()
+    transitions: List[Dict[str, Any]] = []
+    preserved_on_error: List[Dict[str, Any]] = []
+    for movie in movies:
+        tid = int(movie.get("tmdb_id") if movie.get("tmdb_id") is not None else int(movie["movie_id"]) - TMDB_MOVIE_ID_OFFSET)
+        existing_tids.add(tid)
+        old_status = str(movie.get("release_status") or "catalog")
+
+        if tid in now_by_tid:
+            new_status = "now_showing"
+            live: Optional[Mapping[str, Any]] = now_by_tid[tid]
+        elif tid in up_by_tid:
+            new_status = "coming_soon"
+            live = up_by_tid[tid]
+        elif tid in failed_tids:
+            new_status = old_status
+            live = None
+            preserved_on_error.append(
+                {
+                    "tmdb_id": tid,
+                    "title": str(movie.get("title") or ""),
+                    "preserved_status": old_status,
+                }
+            )
+        else:
+            new_status = "catalog"
+            live = None
+
+        if new_status != old_status:
+            transitions.append(
+                {
+                    "tmdb_id": tid,
+                    "title": str(movie.get("title") or ""),
+                    "old_status": old_status,
+                    "new_status": new_status,
+                    "release_date": str(
+                        (live.get("release_date") if live and live.get("release_date") else movie.get("release_date"))
+                        or ""
+                    ),
+                }
+            )
+
+        movie["release_status"] = new_status
+        if live is not None:
+            movie["vote_average"] = round(float(live.get("vote_average") or 0.0), 2)
+            movie["vote_count"] = int(live.get("vote_count") or 0)
+            movie["popularity"] = round(float(live.get("popularity") or 0.0), 3)
+            live_date = str(live.get("release_date") or "").strip()
+            if live_date:
+                movie["release_date"] = live_date
+            movie["fetched_at"] = fetched_at
+        elif old_status in ("now_showing", "coming_soon"):
+            movie["fetched_at"] = fetched_at
+
+    untracked_now_showing = [
+        {
+            "tmdb_id": tid,
+            "title": str(m.get("title") or ""),
+            "release_date": str(m.get("release_date") or ""),
+        }
+        for tid, m in now_by_tid.items()
+        if tid not in existing_tids
+    ]
+    untracked_coming_soon = [
+        {
+            "tmdb_id": tid,
+            "title": str(m.get("title") or ""),
+            "release_date": str(m.get("release_date") or ""),
+        }
+        for tid, m in up_by_tid.items()
+        if tid not in existing_tids
+    ]
+
+    counts_by_status = {
+        status: sum(1 for m in movies if m.get("release_status") == status)
+        for status in ("now_showing", "coming_soon", "catalog")
+    }
+    n_vietnamese = sum(1 for m in movies if m.get("is_vietnamese"))
+
+    meta["fetched_at"] = fetched_at
+    meta["counts_by_status"] = counts_by_status
+    meta["n_movies"] = len(movies)
+    meta["n_vietnamese"] = n_vietnamese
+
+    payload = {
+        "meta": meta,
+        "movies": movies,
+    }
+    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path.replace(out_path)
+
+    print(
+        f"Refreshed {len(movies)} movies in-place at {out_path} | "
+        f"statuses={counts_by_status}, transitions={len(transitions)}, preserved_on_error={len(preserved_on_error)}",
+        flush=True,
+    )
+    for t in transitions:
+        print(
+            f"  {t['old_status']} -> {t['new_status']}: {t['release_date']} | {t['title']} (tid={t['tmdb_id']})",
+            flush=True,
+        )
+    if untracked_now_showing or untracked_coming_soon:
+        print(
+            f"  Untracked live movies not in catalog (kept out to preserve vn_embeddings.npy alignment; "
+            f"re-run full fetch + `python -m src.build_embeddings` if adding rows): "
+            f"now_showing={len(untracked_now_showing)}, coming_soon={len(untracked_coming_soon)}",
+            flush=True,
+        )
+
+    return {
+        "meta": meta,
+        "transitions": transitions,
+        "preserved_on_error": preserved_on_error,
+        "untracked_now_showing": untracked_now_showing,
+        "untracked_coming_soon": untracked_coming_soon,
+        "movies": movies,
+    }
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Fetch VN theatrical & Vietnamese movies from TMDB API.")
     parser.add_argument("--out", type=Path, default=Path("models/artifacts/vn_movies.json"))
     parser.add_argument("--env", type=Path, default=Path(".env"))
     parser.add_argument("--vn-limit", type=int, default=450)
     parser.add_argument("--theatrical-limit", type=int, default=1000)
+    parser.add_argument(
+        "--refresh-status",
+        action="store_true",
+        help="Only refresh now_showing/coming_soon/catalog statuses in-place on an existing JSON file, preserving movie_id order for vn_embeddings.npy.",
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    fetch_vn_movies(
-        out_path=args.out,
-        env_path=args.env,
-        vn_limit=args.vn_limit,
-        theatrical_limit=args.theatrical_limit,
-    )
+    if args.refresh_status:
+        refresh_vn_theatrical_status(
+            out_path=args.out,
+            env_path=args.env,
+        )
+    else:
+        fetch_vn_movies(
+            out_path=args.out,
+            env_path=args.env,
+            vn_limit=args.vn_limit,
+            theatrical_limit=args.theatrical_limit,
+        )

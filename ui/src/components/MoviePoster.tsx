@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface MoviePosterProps {
   title: string;
@@ -55,20 +55,29 @@ export function splitGenres(genres: string): string[] {
 
 export function MoviePoster({ title, genres, rank, posterUrl }: MoviePosterProps) {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [posterUrl]);
+
+  const { cleanTitle } = parseMovieTitle(title);
   const genreList = splitGenres(genres);
   const primaryGenre = genreList[0] || "Drama";
   const theme = GENRE_THEMES[primaryGenre] || GENRE_THEMES.Drama;
-  const { cleanTitle, year } = parseMovieTitle(title);
 
   const initials =
     cleanTitle
       .replace(/\([^)]*\)/g, " ")
-      .replace(/[^A-Za-z0-9\s]/g, " ")
+      .replace(/[^A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF\s]/g, " ")
       .split(/\s+/)
       .filter((w) => w.length > 0 && !/^(the|a|an|of|and|in|to)$/i.test(w))
       .slice(0, 2)
-      .map((w) => w[0].toUpperCase())
-      .join("") || cleanTitle.replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase();
+      .map((w) => Array.from(w)[0].toUpperCase())
+      .join("") ||
+    Array.from(cleanTitle.replace(/[^A-Za-z0-9\u00C0-\u024F\u1E00-\u1EFF]/g, ""))
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
 
   const rankBadgeStyle =
     rank === 1
@@ -82,6 +91,7 @@ export function MoviePoster({ title, genres, rank, posterUrl }: MoviePosterProps
         <img
           src={posterUrl}
           alt={cleanTitle}
+          loading="lazy"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover"
         />
@@ -98,32 +108,14 @@ export function MoviePoster({ title, genres, rank, posterUrl }: MoviePosterProps
 
   return (
     <div
-      className={`relative w-16 h-24 shrink-0 rounded-[6px] overflow-hidden ${theme.bg} border border-[var(--border)] flex flex-col justify-between p-1.5 select-none`}
+      className={`relative w-16 h-24 shrink-0 rounded-[6px] overflow-hidden ${theme.bg} border border-[var(--border)] flex items-center justify-center p-1.5 select-none`}
     >
-      <div className="flex justify-between items-start">
-        {rank !== undefined ? (
-          <span className={`px-1.5 py-0.5 rounded-[4px] font-mono tabular-nums text-[10px] font-medium leading-none ${rankBadgeStyle}`}>
-            {rank}
-          </span>
-        ) : (
-          <span />
-        )}
-        <span className="font-mono text-[9px] font-medium text-neutral-300">
-          {theme.tag}
+      {rank !== undefined && (
+        <span className={`absolute top-1 left-1 px-1.5 py-0.5 rounded-[4px] font-mono tabular-nums text-[10px] font-medium leading-none ${rankBadgeStyle}`}>
+          {rank}
         </span>
-      </div>
-
-      <div className="text-center my-auto">
-        <div className="text-sm font-medium tracking-tight text-white">{initials}</div>
-      </div>
-
-      <div className="flex justify-end items-end">
-        {year && (
-          <span className="font-mono tabular-nums text-[9px] font-normal text-neutral-200 bg-black/40 px-1 py-0.5 rounded-[3px] leading-none">
-            {year}
-          </span>
-        )}
-      </div>
+      )}
+      <div className="text-sm font-medium tracking-tight text-white">{initials}</div>
     </div>
   );
 }

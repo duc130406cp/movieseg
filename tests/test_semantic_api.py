@@ -218,3 +218,91 @@ def test_browse_mode_unchanged_by_embeddings(swap_artifacts):
     body = client.get("/recommend/new-releases?k=10&cluster_id=1").json()
     assert [x["movie_id"] for x in body["recommendations"]] == base
     assert all("semantic_score" not in x for x in body["recommendations"])
+
+
+def test_mixed_multi_taste_profile_preserves_both_themes(swap_artifacts):
+    movies, theme_of = _catalog(12)
+    # Build two strongly distinct semantic clusters (anime vs family) so pure mean centroid washes out into 3rd direction
+    emb = np.zeros((len(movies), 16), dtype=np.float32)
+    for idx, m in enumerate(movies):
+        th = theme_of[m["movie_id"]]
+        if th == "anime":
+            emb[idx, 0] = 1.0
+            emb[idx, 3 + (idx % 4)] = 0.05
+        elif th == "family":
+            emb[idx, 1] = 1.0
+            emb[idx, 8 + (idx % 4)] = 0.05
+        else:  # horror sits somewhat between neutral directions on dims 0 & 1
+            emb[idx, 0] = 0.55
+            emb[idx, 1] = 0.55
+            emb[idx, 2] = 0.45
+    emb /= np.linalg.norm(emb, axis=1, keepdims=True)
+    loaded = {"unit": emb, "row": {m["movie_id"]: i for i, m in enumerate(movies)}, "model": "fake", "dim": 16}
+    swap_artifacts(vn_movies=movies, vn_movies_dict={m["movie_id"]: m for m in movies}, tmdb_embeddings=loaded)
+
+    anime_fav = next(m["movie_id"] for m in movies if theme_of[m["movie_id"]] == "anime")
+    family_fav = next(m["movie_id"] for m in movies if theme_of[m["movie_id"]] == "family")
+    res = client.get(
+        "/recommend/new-releases",
+        params={"k": 6, "favorite_movie_ids": f"{anime_fav},{family_fav}", "mmr_lambda": 0.75},
+    )
+    assert res.status_code == 200
+    themes_returned = {theme_of[x["movie_id"]] for x in res.json()["recommendations"]}
+    assert "anime" in themes_returned and "family" in themes_returned
+
+
+def test_zero_vote_no_overview_catalog_ranked_below_complete_entry(swap_artifacts):
+    movies, _ = _catalog(8)
+    for m in movies:
+        m["release_status"] = "catalog"
+    # True ablation: identical votes, popularity, release_date, genres, and embeddings; ONLY overview differs
+    movies[1]["genres"] = list(movies[0]["genres"])
+    movies[1]["tmdb_genres"] = list(movies[0]["tmdb_genres"])
+    movies[1]["popularity"] = movies[0]["popularity"]
+    movies[1]["vote_count"] = 0
+    movies[1]["vote_average"] = 0.0
+    movies[1]["release_date"] = "2024-05-01"
+    movies[1]["overview"] = ""
+
+    movies[0]["vote_count"] = 0
+    movies[0]["vote_average"] = 0.0
+    movies[0]["release_date"] = "2024-05-01"
+    movies[0]["overview"] = "Phim tâm lý hiện đại có mô tả đầy đủ."
+
+    emb = np.tile(np.eye(1, 16, dtype=np.float32), (len(movies), 1))
+    loaded = {"unit": emb, "row": {m["movie_id"]: i for i, m in enumerate(movies)}, "model": "fake", "dim": 16}
+    swap_artifacts(vn_movies=movies, vn_movies_dict={m["movie_id"]: m for m in movies}, tmdb_embeddings=loaded)
+
+    fav_id = movies[2]["movie_id"]
+    recs = client.get(
+        "/recommend/new-releases",
+        params={"k": len(movies) - 1, "favorite_movie_ids": str(fav_id), "mmr_lambda": 1.0},
+    ).json()["recommendations"]
+    rank_pos = {x["movie_id"]: i for i, x in enumerate(recs)}
+    assert rank_pos[movies[0]["movie_id"]] < rank_pos[movies[1]["movie_id"]]
+
+
+def test_semantic_score_stable_across_category_filters(swap_artifacts):
+    movies, _ = _use_fake(swap_artifacts)
+    fav = movies[0]["movie_id"]
+    coming_id = next(m["movie_id"] for m in movies if m["movie_id"] != fav and m["release_status"] == "coming_soon")
+    all_recs = client.get(f"/recommend/new-releases?k=100&category=all&favorite_movie_ids={fav}").json()["recommendations"]
+    soon_recs = client.get(f"/recommend/new-releases?k=100&category=coming_soon&favorite_movie_ids={fav}").json()["recommendations"]
+    score_all = next(x["semantic_score"] for x in all_recs if x["movie_id"] == coming_id)
+    score_soon = next(x["semantic_score"] for x in soon_recs if x["movie_id"] == coming_id)
+    assert score_all == pytest.approx(score_soon)
+
+
+def test_invalid_favorite_movie_ids_and_unknown_user_validation():
+    bad = client.get("/recommend/new-releases?favorite_movie_ids=--1")
+    assert bad.status_code == 422
+    bad_tok = client.get("/recommend/new-releases?favorite_movie_ids=1,abc")
+    assert bad_tok.status_code == 422
+    missing_user = client.get("/recommend/new-releases?user_id=999999")
+    assert missing_user.status_code == 404
+
+
+def test_family_drama_downweights_childrens_genre_weight():
+    assert api.main._tmdb_genre_weight("Children's", ["Drama", "Family"]) == pytest.approx(0.25)
+    assert api.main._tmdb_genre_weight("Drama", ["Drama", "Family"]) == pytest.approx(1.0)
+    assert api.main._tmdb_genre_weight("Children's", ["Animation", "Family", "Comedy"]) == pytest.approx(1.0)
