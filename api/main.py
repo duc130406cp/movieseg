@@ -2077,16 +2077,29 @@ def recommend_new_releases(
             )
 
         scored_browse.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
-        # Browse order keeps the release-status priority, so MMR uses rank-based relevance here.
         row_of = {id(vn_movies[r]): r for r in candidate_indices}
-        top_browse = _mmr_select(
-            scored_browse,
-            k,
-            mmr_lambda,
-            None,
-            lambda rows: _tmdb_mmr_similarity([row_of[id(r[6])] for r in rows], vn_movies, tmdb_idx),
-            series_fn=lambda rows: [_tmdb_series_key_pair(r[6]) for r in rows],
-        )
+        if mmr_lambda >= 1.0:
+            top_browse = scored_browse[:k]
+        else:
+            # Run MMR within each release-status tier so now_showing > coming_soon > catalog is strictly preserved.
+            sim_fn = lambda rows: _tmdb_mmr_similarity([row_of[id(r[6])] for r in rows], vn_movies, tmdb_idx)
+            series_fn = lambda rows: [_tmdb_series_key_pair(r[6]) for r in rows]
+            top_browse = []
+            for rank in sorted({row[0] for row in scored_browse}):
+                remaining = k - len(top_browse)
+                if remaining <= 0:
+                    break
+                tier_rows = [row for row in scored_browse if row[0] == rank]
+                top_browse.extend(
+                    _mmr_select(
+                        tier_rows,
+                        remaining,
+                        mmr_lambda,
+                        [-row[1] for row in tier_rows],
+                        sim_fn,
+                        series_fn=series_fn,
+                    )
+                )
         for _, _, _, tmdb_id, cosine, combined_score, m in top_browse:
             status = str(m.get("release_status") or "catalog")
             tag = _release_tag(status)
