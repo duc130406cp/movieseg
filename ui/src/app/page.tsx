@@ -1680,7 +1680,7 @@ export default function Home() {
                 </summary>
                 <div className="space-y-2.5 mt-3 pt-3 border-t border-[var(--border)] text-[13px] text-[var(--text-secondary)] leading-relaxed">
                   <p>
-                    Hệ số Silhouette đạt cao nhất tại k = 2 (0.217), nhưng chỉ tách thô giữa nhóm giải trí và tâm lý.
+                    Hệ số Silhouette đạt cao nhất tại k = 2 (0.216), nhưng chỉ tách thô giữa nhóm giải trí và tâm lý.
                   </p>
                   <p>
                     Chọn k = 5 (Silhouette = 0.191, Davies-Bouldin = 1.42) nhận diện rõ 5 xu hướng thưởng thức điện ảnh đặc thù để phân hóa mô hình gợi ý theo cụm.
