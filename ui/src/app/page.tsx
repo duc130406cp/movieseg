@@ -648,7 +648,7 @@ export default function Home() {
     }, 250);
   };
 
-  const handleToggleMovie = (movie: MovieItem) => {
+  const handleToggleMovie = (movie: MovieItem, closeDropdown = false) => {
     setSelectedMovies((prev) => {
       const exists = prev.some((m) => m.movie_id === movie.movie_id);
       if (exists) {
@@ -656,6 +656,10 @@ export default function Home() {
       }
       return [...prev, movie];
     });
+    if (closeDropdown) {
+      handleSearchMovie("");
+      setSearchFocused(false);
+    }
   };
 
   const handleClearSelectedMovies = () => {
@@ -852,9 +856,11 @@ export default function Home() {
         if (historyRes) {
           setSampleHistory(hData);
         }
-        setSampleRecs([]);
-        setSampleRecLambda(null);
-        setSampleExcludedCount(0);
+        if (!isLoadMore) {
+          setSampleRecs([]);
+          setSampleRecLambda(null);
+          setSampleExcludedCount(0);
+        }
         setSampleError(err?.detail || `Không thể tải gợi ý cho người dùng #${uid} (${activeModel})`);
       }
     } catch (err) {
@@ -915,12 +921,16 @@ export default function Home() {
       } else {
         const err = await res.json().catch(() => null);
         if (newReleasesAbortRef.current !== controller) return;
-        setNewReleasesData(null);
+        if (!isLoadMore) {
+          setNewReleasesData(null);
+        }
         setNewReleasesError(err?.detail || "Không thể tải danh mục phim TMDB từ máy chủ API");
       }
     } catch (err) {
       if ((err as Error)?.name === "AbortError" || newReleasesAbortRef.current !== controller) return;
-      setNewReleasesData(null);
+      if (!isLoadMore) {
+        setNewReleasesData(null);
+      }
       setNewReleasesError("Không thể kết nối đến backend API để tải danh mục TMDB");
     } finally {
       if (newReleasesAbortRef.current === controller) {
@@ -934,18 +944,25 @@ export default function Home() {
     setMmrLambda(nextLam);
     if (recommendMode === "coldstart") {
       const favs =
-        submittedFavIds.length > 0
-          ? submittedFavIds
-          : loadingColdStart
+        loadingColdStart && inFlightColdStartFavsRef.current.length > 0
           ? inFlightColdStartFavsRef.current
-          : [];
-      const targetK = submittedFavIds.length > 0 ? coldStartK : inFlightColdStartKRef.current;
+          : submittedFavIds;
+      const targetK =
+        loadingColdStart && inFlightColdStartFavsRef.current.length > 0
+          ? inFlightColdStartKRef.current
+          : coldStartK;
       if (favs.length > 0 && (coldStartResult !== null || loadingColdStart)) {
         handleSubmitColdStart(targetK, true, nextLam, favs);
       }
     } else if (recommendMode === "sample") {
-      const uid = inspectedUserId ?? (loadingSample ? inFlightSampleUserIdRef.current : null);
-      const targetK = inspectedUserId !== null ? sampleRequestedK : inFlightSampleKRef.current;
+      const uid =
+        loadingSample && inFlightSampleUserIdRef.current !== null
+          ? inFlightSampleUserIdRef.current
+          : inspectedUserId;
+      const targetK =
+        loadingSample && inFlightSampleUserIdRef.current !== null
+          ? inFlightSampleKRef.current
+          : sampleRequestedK;
       if (uid !== null && (sampleRecs.length > 0 || loadingSample)) {
         handleInspectSampleUser(uid, targetK, true, nextLam);
       }
@@ -1854,6 +1871,14 @@ export default function Home() {
                   type="button"
                   aria-pressed={recommendMode === "coldstart"}
                   onClick={() => {
+                    if (sampleAbortRef.current) {
+                      sampleAbortRef.current.abort();
+                      sampleAbortRef.current = null;
+                    }
+                    sampleReqIdRef.current += 1;
+                    inFlightSampleUserIdRef.current = null;
+                    setLoadingSample(false);
+                    setLoadingMoreSample(false);
                     setRecommendMode("coldstart");
                     if (submittedFavIds.length > 0) {
                       setNewReleasesPersonalMode("personal");
@@ -1881,6 +1906,14 @@ export default function Home() {
                   type="button"
                   aria-pressed={recommendMode === "sample"}
                   onClick={() => {
+                    if (coldStartAbortRef.current) {
+                      coldStartAbortRef.current.abort();
+                      coldStartAbortRef.current = null;
+                    }
+                    coldStartReqIdRef.current += 1;
+                    inFlightColdStartFavsRef.current = [];
+                    setLoadingColdStart(false);
+                    setLoadingMoreColdStart(false);
                     setRecommendMode("sample");
                     if (inspectedUserId !== null) {
                       setNewReleasesPersonalMode("user");
@@ -1947,7 +1980,7 @@ export default function Home() {
                           setActiveSearchIndex((prev) => (prev <= 0 ? searchResults.length - 1 : prev - 1));
                         } else if (e.key === "Enter" && searchFocused && activeSearchIndex >= 0 && searchResults[activeSearchIndex]) {
                           e.preventDefault();
-                          handleToggleMovie(searchResults[activeSearchIndex]);
+                          handleToggleMovie(searchResults[activeSearchIndex], true);
                         }
                       }}
                       onChange={(e) => handleSearchMovie(e.target.value)}
@@ -1995,7 +2028,7 @@ export default function Home() {
                                 aria-selected={isSelected}
                                 type="button"
                                 onMouseEnter={() => setActiveSearchIndex(idx)}
-                                onClick={() => handleToggleMovie(m)}
+                                onClick={() => handleToggleMovie(m, true)}
                                 className={`w-full text-left px-3 py-2 text-[13px] flex justify-between items-center gap-3 transition-colors duration-150 ${
                                   isSelected
                                     ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
@@ -2007,13 +2040,20 @@ export default function Home() {
                                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <div className="w-8 h-11 rounded-[4px] overflow-hidden border border-[var(--border)] bg-[var(--raised)] shrink-0 flex items-center justify-center text-[10px] font-mono text-[var(--text-muted)]">
                                     {m.poster_url ? (
-                                      // eslint-disable-next-line @next/next/no-img-element
-                                      <img
-                                        src={m.poster_url}
-                                        alt={parsed.cleanTitle}
-                                        className="w-full h-full object-cover"
-                                        loading="lazy"
-                                      />
+                                      <>
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={m.poster_url}
+                                          alt={parsed.cleanTitle}
+                                          className="w-full h-full object-cover"
+                                          loading="lazy"
+                                          onError={(e) => {
+                                            e.currentTarget.style.display = "none";
+                                            e.currentTarget.nextElementSibling?.classList.remove("hidden");
+                                          }}
+                                        />
+                                        <span className="hidden">{Array.from(parsed.cleanTitle).slice(0, 2).join("").toUpperCase()}</span>
+                                      </>
                                     ) : (
                                       <span>{Array.from(parsed.cleanTitle).slice(0, 2).join("").toUpperCase()}</span>
                                     )}

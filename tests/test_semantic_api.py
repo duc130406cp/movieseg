@@ -694,3 +694,77 @@ def test_mixed_ml_and_tmdb_preserves_both_tastes():
     anim_count = sum(1 for r in recs if "Animation" in str(r.get("genres") or ""))
     assert vn_count >= 2 and anim_count >= 2
 
+
+def test_existing_user_excludes_val_and_truthful_model_reasons():
+    val_42 = set(api.main.artifacts.get("val_user_ratings", {}).get(42, {}).keys())
+    train_42 = set(api.main._get_user_history(42).keys())
+    r_cp = client.get("/users/42/recommendations", params={"k": 10, "model": "cluster_popularity", "mmr_lambda": 0.75})
+    assert r_cp.status_code == 200
+    rec_ids = {r["movie_id"] for r in r_cp.json()["recommendations"]}
+    assert not (rec_ids & train_42)
+    assert not (rec_ids & val_42)
+
+    for non_cluster_model in ("itemcf", "ncf"):
+        ru = client.get("/users/1/recommendations", params={"k": 5, "model": non_cluster_model})
+        assert ru.status_code == 200
+        for item in ru.json()["recommendations"]:
+            if "matched_rule" not in item:
+                assert "Cụm #" not in item["reason"]
+
+
+def test_multi_taste_preservation_and_prefix_stability():
+    # 4-taste TMDB: Your Name (1372058) + Get Out (1419430) + Mai (2210973) + Mad Max (1076341)
+    q4 = {"favorite_movie_ids": "1372058,1419430,2210973,1076341", "mmr_lambda": 0.75}
+    r10 = client.get("/recommend/new-releases", params={**q4, "k": 10})
+    r50 = client.get("/recommend/new-releases", params={**q4, "k": 50})
+    assert r10.status_code == 200 and r50.status_code == 200
+    recs4 = r10.json()["recommendations"]
+    assert any(r.get("is_vietnamese") for r in recs4)
+    assert any("Horror" in str(r.get("genres") or "") for r in recs4)
+    assert any("Animation" in str(r.get("genres") or "") for r in recs4)
+    assert [r["movie_id"] for r in r50.json()["recommendations"]][:10] == [r["movie_id"] for r in recs4]
+
+    # Dual MovieLens: Toy Story (1) + Matrix (2571)
+    q2 = {"favorite_movie_ids": "1,2571", "mmr_lambda": 0.75}
+    m10 = client.get("/recommend/new-releases", params={**q2, "k": 10})
+    m50 = client.get("/recommend/new-releases", params={**q2, "k": 50})
+    assert m10.status_code == 200 and m50.status_code == 200
+    recs2 = m10.json()["recommendations"]
+    assert any("Animation" in str(r.get("genres") or "") for r in recs2)
+    assert sum(1 for r in recs2 if "Animation" not in str(r.get("genres") or "") and ("Sci-Fi" in str(r.get("genres") or "") or "Action" in str(r.get("genres") or ""))) >= 2
+    assert [r["movie_id"] for r in m50.json()["recommendations"]][:10] == [r["movie_id"] for r in recs2]
+
+
+def test_low_vote_guardrail_on_vn_romance():
+    res = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "2210973,1618010", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert res.status_code == 200
+    recs = res.json()["recommendations"]
+    assert len(recs) == 10
+    assert recs[0]["vote_count"] >= 10
+    assert all(not r["title"].startswith("Kiều (") for r in recs)
+
+
+def test_mixed_kids_adult_cold_start_bool_validation_and_lang_label():
+    cs = client.post(
+        "/recommend/cold-start",
+        json={"favorite_movie_ids": [1, 2210973], "model": "cluster", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert cs.status_code == 200
+    assert 2700 not in {r["movie_id"] for r in cs.json()["recommendations"]}
+
+    bool_res = client.post("/recommend/cold-start", json={"favorite_movie_ids": [True], "k": 5})
+    assert bool_res.status_code == 422
+
+    dune = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1438631", "k": 5, "mmr_lambda": 0.75},
+    )
+    assert dune.status_code == 200
+    reasons_text = " | ".join(r["reason"] for r in dune.json()["recommendations"])
+    assert "cùng phim Anh" not in reasons_text
+    assert "nói tiếng Anh" in reasons_text
+
+

@@ -28,8 +28,9 @@ if (-not (Test-Path (Join-Path $UiDir "node_modules"))) {
     Pop-Location
 }
 
+$WebScript = if (Test-Path (Join-Path $UiDir ".next\BUILD_ID")) { "start" } else { "dev" }
 $WebProc = Start-Process -FilePath "npm.cmd" `
-    -ArgumentList @("run", "dev", "--", "-p", "$WebPort") `
+    -ArgumentList @("run", "$WebScript", "--", "-p", "$WebPort") `
     -WorkingDirectory $UiDir `
     -PassThru
 

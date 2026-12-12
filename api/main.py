@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from src.ncf import NCFRecommender
@@ -39,7 +39,7 @@ LANGUAGE_DISPLAY_NAMES = {
     "vi": "Việt",
     "ja": "Nhật",
     "ko": "Hàn",
-    "en": "Anh",
+    "en": "nói tiếng Anh",
     "zh": "Hoa",
     "cn": "Hoa",
     "th": "Thái",
@@ -243,6 +243,35 @@ def load_artifacts():
 
     if (MODELS_DIR / "ncf_model.joblib").exists():
         artifacts["ncf_model"] = NCFRecommender.load(MODELS_DIR / "ncf_model.joblib")
+
+    artifacts["_loaded_itemcf_id"] = id(artifacts["itemcf_model"]) if artifacts.get("itemcf_model") is not None else None
+    data_processed_dir = Path(__file__).resolve().parent.parent / "data" / "processed"
+    val_path = data_processed_dir / "val.parquet"
+    if val_path.exists():
+        try:
+            val_df = pd.read_parquet(val_path, columns=["user_id", "movie_id", "rating"])
+            val_map: Dict[int, Dict[int, float]] = {}
+            for u, m, r in zip(val_df["user_id"], val_df["movie_id"], val_df["rating"]):
+                val_map.setdefault(int(u), {})[int(m)] = float(r)
+            artifacts["val_user_ratings"] = val_map
+        except Exception:
+            artifacts["val_user_ratings"] = {}
+    else:
+        artifacts["val_user_ratings"] = {}
+
+    test_path = data_processed_dir / "test.parquet"
+    if test_path.exists():
+        try:
+            test_df = pd.read_parquet(test_path, columns=["user_id", "movie_id", "rating"])
+            test_liked_map: Dict[int, Set[int]] = {}
+            liked_mask = test_df["rating"] >= 4.0
+            for u, m in zip(test_df.loc[liked_mask, "user_id"], test_df.loc[liked_mask, "movie_id"]):
+                test_liked_map.setdefault(int(u), set()).add(int(m))
+            artifacts["test_liked_items"] = test_liked_map
+        except Exception:
+            artifacts["test_liked_items"] = {}
+    else:
+        artifacts["test_liked_items"] = {}
 
     # MMR re-ranking: MF item factors (MovieLens) and optional TMDB embeddings, L2-normalised once.
     q_path, q_ids_path = MODELS_DIR / "global_mf" / "Q.npy", MODELS_DIR / "global_mf" / "movie_ids.npy"
@@ -896,21 +925,35 @@ def _find_matching_rule(
     return None
 
 
+_NON_CLUSTER_MODELS = frozenset({"itemcf", "ncf", "mf", "most_popular", "baseline"})
+_NON_CLUSTER_REASON_MAP = {
+    "itemcf": "Tương đồng đồng đánh giá Item-CF từ lịch sử của bạn",
+    "ncf": "Dự đoán phi tuyến NCF (PyTorch) từ lịch sử đánh giá",
+    "mf": "Dự đoán cá nhân hóa Global MF từ ma trận ẩn",
+    "most_popular": "Phim phổ biến và được đánh giá cao toàn hệ thống",
+    "baseline": "Dự đoán điểm cơ sở theo xu hướng đánh giá",
+}
+
+
 def _build_reason(
     movie_id: int,
     cluster_id: Optional[int] = None,
     favorite_ids: Optional[Set[int]] = None,
+    model: Optional[str] = None,
 ) -> tuple[str, Optional[Dict[str, Any]]]:
     rule = _find_matching_rule(movie_id, cluster_id=cluster_id, favorite_ids=favorite_ids)
-    genres_short = _cluster_top_genres_short(cluster_id)
+    use_cluster_label = model not in _NON_CLUSTER_MODELS
     if rule:
         ants = ", ".join(rule["antecedent_titles"][:2])
-        if cluster_id is not None:
+        if cluster_id is not None and use_cluster_label:
             return (
                 f"Cụm #{cluster_id} · Luật kết hợp từ {ants} (lift {rule['lift']:.2f})",
                 rule,
             )
         return (f"Luật kết hợp từ {ants} (lift {rule['lift']:.2f})", rule)
+    if not use_cluster_label and model in _NON_CLUSTER_REASON_MAP:
+        return (_NON_CLUSTER_REASON_MAP[model], None)
+    genres_short = _cluster_top_genres_short(cluster_id)
     if cluster_id is not None:
         if genres_short:
             return (f"Phù hợp Cụm #{cluster_id} ({genres_short})", None)
@@ -1368,13 +1411,25 @@ def _mmr_select(
 
 
 class ColdStartRequest(BaseModel):
-    favorite_movie_ids: List[int] = Field(..., min_length=1, description="List of movie IDs liked by user")
+    favorite_movie_ids: List[int] = Field(
+        ...,
+        min_length=1,
+        max_length=50,
+        description="List of movie IDs liked by user",
+    )
     k: int = Field(default=10, ge=1, le=100)
     model: str = Field(
         default="cluster",
         pattern="^(cluster|mf|baseline|most_popular|cluster_popularity)$",
     )
     mmr_lambda: float = Field(default=1.0, ge=0.0, le=1.0, description=MMR_LAMBDA_DESCRIPTION)
+
+    @field_validator("favorite_movie_ids", mode="before")
+    @classmethod
+    def _reject_bool_ids(cls, value: Any) -> Any:
+        if isinstance(value, list) and any(isinstance(x, bool) for x in value):
+            raise ValueError("favorite_movie_ids must contain integer IDs, not booleans")
+        return value
 
 
 @app.get("/health")
@@ -1769,8 +1824,14 @@ def get_recommendations(
     ):
         raise HTTPException(status_code=404, detail=f"User {user_id} not found")
 
-    watched_ids = set(user_ratings.keys())
+    use_loaded_val = (
+        artifacts.get("_loaded_itemcf_id") is None
+        or id(artifacts.get("itemcf_model")) == artifacts.get("_loaded_itemcf_id")
+    )
+    val_ratings = artifacts.get("val_user_ratings", {}).get(int(user_id), {}) if use_loaded_val else {}
+    watched_ids = set(user_ratings.keys()) | {int(mid) for mid in val_ratings.keys()}
     liked_ids = {mid for mid, r in user_ratings.items() if r >= 4.0}
+    test_liked = artifacts.get("test_liked_items", {}).get(int(user_id), set()) if use_loaded_val else set()
 
     n_fetch = k if mmr_lambda >= 1.0 else _api_mmr_pool_size(k)
     try:
@@ -1803,7 +1864,7 @@ def get_recommendations(
     for mid in rec_ids:
         meta = movies_dict.get(mid, {"title": "Unknown Title", "genres": ""})
         pred_score = max(1.0, min(5.0, _safe_predict_one(rec_model, None, user_id, mid, default=3.5)))
-        reason, matched_rule = _build_reason(mid, cluster_id=cluster_id, favorite_ids=liked_ids)
+        reason, matched_rule = _build_reason(mid, cluster_id=cluster_id, favorite_ids=liked_ids, model=model)
         item: Dict[str, Any] = {
             "movie_id": int(mid),
             "title": str(meta.get("title", "Unknown Title")),
@@ -1811,6 +1872,8 @@ def get_recommendations(
             "predicted_rating": round(pred_score, 2),
             "reason": reason,
         }
+        if test_liked:
+            item["in_test_liked"] = int(mid) in test_liked
         if str(mid) in posters:
             item["poster_url"] = posters[str(mid)]
         if matched_rule is not None:
@@ -2068,6 +2131,9 @@ def cold_start_recommend(request: ColdStartRequest):
 
             if "Horror" not in user_top_genres and "Horror" in item_genres:
                 combined -= 0.08 if (user_top_genres & {"Thriller", "Mystery"}) else 0.18
+            if not is_kids_profile and any(fav_kids_flags):
+                if "Animation" in item_genres and "Children's" not in item_genres:
+                    combined -= 0.18
             if is_kids_profile:
                 item_gset = set(item_genres)
                 if not _is_ml_kids_movie(item_genres):
@@ -2513,7 +2579,7 @@ def recommend_new_releases(
         seed_ml_gsets: List[frozenset] = []
         emb_matrix = _tmdb_embedding_matrix(vn_movies)
         if emb_matrix is not None:
-            if has_tmdb_favs:
+            if has_tmdb_favs or (2 <= len(selected_ml_mids) <= 5):
                 for r in selected_tmdb_rows:
                     seed_emb_list.append(emb_matrix[r])
                     seed_genre_list.append(idf_genre_unit[r])
@@ -2544,16 +2610,17 @@ def recommend_new_releases(
                             seed_genre_list.append(g_u)
                             seed_lang_list.append("")
                             seed_ml_gsets.append(frozenset(ml_g))
-                seed_emb_mat = np.vstack(seed_emb_list)
-                e_u = seed_emb_mat.mean(axis=0)
-                e_u_norm = float(np.linalg.norm(e_u))
-                if e_u_norm > 0.0:
-                    cos_mean = emb_matrix @ (e_u / e_u_norm)
-                    if len(seed_emb_list) > 1:
-                        cos_max = (emb_matrix @ seed_emb_mat.T).max(axis=1)
-                        sem_cos = 0.55 * cos_mean + 0.45 * cos_max
-                    else:
-                        sem_cos = cos_mean
+                if seed_emb_list:
+                    seed_emb_mat = np.vstack(seed_emb_list)
+                    e_u = seed_emb_mat.mean(axis=0)
+                    e_u_norm = float(np.linalg.norm(e_u))
+                    if e_u_norm > 0.0:
+                        cos_mean = emb_matrix @ (e_u / e_u_norm)
+                        if len(seed_emb_list) > 1:
+                            cos_max = (emb_matrix @ seed_emb_mat.T).max(axis=1)
+                            sem_cos = 0.55 * cos_mean + 0.45 * cos_max
+                        else:
+                            sem_cos = cos_mean
             else:
                 genre_cos_all = idf_genre_unit @ target_unit
                 log_pop_all = np.log1p([max(0.0, float(m.get("popularity") or 0.0)) for m in vn_movies])
@@ -2643,15 +2710,15 @@ def recommend_new_releases(
                 else 0.0
             )
 
-            # Quality & evidence guardrail for zero-vote catalog stubs and low-rated titles
+            # Quality & evidence guardrail for zero-vote / very-low-vote catalog stubs and low-rated titles
             quality_penalty = 0.0
             if status == "catalog" and vote_cnt == 0:
                 has_overview = bool(str(m.get("overview") or "").strip())
-                quality_penalty += 0.14 if not has_overview else 0.09
-            elif vote_cnt > 0 and vote_avg < 4.5:
-                quality_penalty += 0.14 * min(1.0, (4.5 - vote_avg) / 2.5)
-            elif 0 < vote_cnt < 5 and vote_avg < 5.5:
-                quality_penalty += 0.05
+                quality_penalty += 0.20 if not has_overview else 0.16
+            elif status == "catalog" and 1 <= vote_cnt < 10:
+                quality_penalty += 0.16 * (1.0 - math.log1p(vote_cnt) / math.log1p(10))
+            if vote_cnt > 0 and vote_avg < 5.0:
+                quality_penalty += 0.18 * min(1.0, (5.0 - vote_avg) / 2.5)
 
             # Prevent unwanted Horror leakage into pure non-Horror tastes (e.g. VN Romance or Kids)
             conflict_penalty = 0.0
@@ -2734,7 +2801,7 @@ def recommend_new_releases(
         pool_rows: Optional[List[tuple]] = None
         seed_groups_for_pool: Optional[List[int]] = None
         n_cov_seeds = len(seed_emb_list) if seed_emb_list else len(selected_tmdb_rows)
-        if has_tmdb_favs and n_cov_seeds > 1 and mmr_lambda < 1.0 and active_cands:
+        if (has_tmdb_favs or (2 <= len(selected_ml_mids) <= 5)) and n_cov_seeds > 1 and mmr_lambda < 1.0 and active_cands:
             cand_arr = np.asarray(active_cands, dtype=int)
             cand_langs = [str(vn_movies[r].get("original_language") or "").strip().lower() for r in active_cands]
             if seed_emb_list:
@@ -2759,14 +2826,19 @@ def recommend_new_releases(
                 dtype=float,
             )
             seed_score_mat = 0.55 * seed_sem_mat + 0.30 * seed_genre_mat + 0.15 * same_lang_mat
-            # Protect distinctive genres (e.g. Horror from Get Out, Animation from Toy Story / Your Name)
+            # Protect distinctive genres, Vietnamese identity, and live-action Sci-Fi/Action per seed branch
+            has_horror_vec = np.array(["Horror" in ml_genre_sets[r] for r in active_cands], dtype=bool)
+            has_anim_vec = np.array(["Animation" in ml_genre_sets[r] for r in active_cands], dtype=bool)
+            is_vn_vec = np.array([bool(vn_movies[r].get("is_vietnamese", False)) for r in active_cands], dtype=bool)
             for s_idx, s_ml_gset in enumerate(seed_gsets_ref):
                 if "Horror" in s_ml_gset:
-                    has_horror = np.array(["Horror" in ml_genre_sets[r] for r in active_cands], dtype=bool)
-                    seed_score_mat[~has_horror, s_idx] *= 0.50
+                    seed_score_mat[~has_horror_vec, s_idx] *= 0.50
                 if "Animation" in s_ml_gset:
-                    has_anim = np.array(["Animation" in ml_genre_sets[r] for r in active_cands], dtype=bool)
-                    seed_score_mat[~has_anim, s_idx] *= 0.60
+                    seed_score_mat[~has_anim_vec, s_idx] *= 0.60
+                elif "Sci-Fi" in s_ml_gset or "Action" in s_ml_gset:
+                    seed_score_mat[has_anim_vec, s_idx] *= 0.55
+                if seed_langs[s_idx] == "vi":
+                    seed_score_mat[~is_vn_vec, s_idx] *= 0.50
 
             row_to_cand_pos = {r: pos for pos, r in enumerate(active_cands)}
             row_to_personal_entry = {row_of[id(entry[8])]: entry for entry in scored_personal}
@@ -2781,19 +2853,19 @@ def recommend_new_releases(
                     if r_idx in seen_pool_rows:
                         continue
                     entry = row_to_personal_entry.get(r_idx)
-                    if entry is None or entry[4] < 0.30:
+                    if entry is None or entry[4] < 0.20:
                         continue
                     pool_rows.append(entry)
                     seen_pool_rows.add(r_idx)
                     added += 1
-                    if added >= 4:
+                    if added >= 6:
                         break
 
             seed_groups_for_pool = []
             for entry in pool_rows:
                 cand_pos = row_to_cand_pos[row_of[id(entry[8])]]
                 best_s = int(np.argmax(seed_score_mat[cand_pos]))
-                seed_groups_for_pool.append(best_s if float(seed_score_mat[cand_pos, best_s]) >= 0.40 else -1)
+                seed_groups_for_pool.append(best_s if float(seed_score_mat[cand_pos, best_s]) >= 0.25 else -1)
 
         mmr_input_rows = pool_rows if pool_rows is not None else scored_personal
         mmr_rel_slice = (
@@ -2810,7 +2882,7 @@ def recommend_new_releases(
             series_fn=lambda rows: [_tmdb_series_key_pair(r[8], short_roots=short_roots) for r in rows],
             fav_series_keys=selected_series_keys,
             seed_groups=seed_groups_for_pool,
-            seed_coverage_bonus=0.80,
+            seed_coverage_bonus=1.10,
         )
         for _, _, tmdb_id, genre_sim, combined_score, lang_aff, txt_sim, genre_rule, m, sem_val in top_personal:
             status = str(m.get("release_status") or "catalog")
