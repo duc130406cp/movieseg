@@ -26,6 +26,7 @@ from src.rerank import (
     candidate_pool_size,
     count_same_series,
     mmr_rerank,
+    series_connector_prefixes,
     series_key,
     series_matrix,
     unit_rows,
@@ -52,7 +53,8 @@ def _build_movielens_similarity(model_dir: Path, global_mf_model: Any = None) ->
         for g in movie_genres[mid]:
             genre_mat[row_idx, genre_pos[g]] = 1.0
 
-    keys = [series_key(titles[mid]) for mid in mids]
+    known_prefixes = series_connector_prefixes([titles[mid] for mid in mids])
+    keys = [series_key(titles[mid], known_prefixes=known_prefixes) for mid in mids]
     same_series_mat = series_matrix(keys)
 
     q_mat: Optional[np.ndarray] = None

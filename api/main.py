@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import re
 import time
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 import unicodedata
 import joblib
 import numpy as np
@@ -27,6 +27,7 @@ from src.rerank import (
     center_rows,
     minmax01,
     mmr_rerank,
+    series_connector_prefixes,
     series_key,
     series_matrix,
     unit_rows,
@@ -1110,6 +1111,16 @@ def _get_tmdb_content_index(vn_movies: List[Dict[str, Any]], all_genres: List[st
             tfidf_matrix = None
 
     short_franchise_roots = _extract_short_franchise_roots(vn_movies)
+    connector_prefixes = series_connector_prefixes(
+        [
+            (
+                str(m.get("title") or ""),
+                str(m.get("original_title") or ""),
+                str(m.get("english_title") or ""),
+            )
+            for m in vn_movies
+        ]
+    )
 
     index_data = {
         "genre_pos": genre_pos,
@@ -1124,6 +1135,7 @@ def _get_tmdb_content_index(vn_movies: List[Dict[str, Any]], all_genres: List[st
         "max_log_pop": math.log1p(max_pop) if max_pop > 0 else 1.0,
         "max_log_votes": math.log1p(max_votes) if max_votes > 0 else 1.0,
         "short_franchise_roots": short_franchise_roots,
+        "connector_prefixes": connector_prefixes,
         "work_norm_to_rows": work_norm_to_rows,
         "work_years": work_years,
         "work_tmdb_ids": work_tmdb_ids,
@@ -1213,10 +1225,13 @@ def _get_ml_mmr_index(movies_dict: Dict[int, Any], all_genres: List[str]) -> Dic
         for g in _genres_to_list(movies_dict[mid].get("genres", "")):
             if g in genre_pos:
                 genre[row, genre_pos[g]] = 1.0
+    titles = [str(movies_dict[mid].get("title", "")) for mid in mids]
+    known_prefixes = series_connector_prefixes(titles)
     index: Dict[str, Any] = {
         "row": {mid: row for row, mid in enumerate(mids)},
         "genre": genre,
-        "keys": [series_key(str(movies_dict[mid].get("title", ""))) for mid in mids],
+        "keys": [series_key(t, known_prefixes=known_prefixes) for t in titles],
+        "known_prefixes": known_prefixes,
         "q": None,
         "has_q": None,
     }
@@ -1283,6 +1298,7 @@ def _ml_series_keys(mids: List[int]) -> List[Optional[str]]:
 def _tmdb_series_key_pair(
     movie: Mapping[str, Any],
     short_roots: Optional[Set[str]] = None,
+    connector_prefixes: Optional[Collection[str]] = None,
 ) -> Tuple[Optional[str], ...]:
     keys: List[str] = []
     seen: Set[str] = set()
@@ -1296,7 +1312,7 @@ def _tmdb_series_key_pair(
         raw = str(movie.get(field) or "")
         if not raw:
             continue
-        _add(series_key(raw))
+        _add(series_key(raw, known_prefixes=connector_prefixes))
         if short_roots:
             clean = _YEAR_SUFFIX_RE.sub("", unicodedata.normalize("NFC", raw)).strip().lower()
             prefix = clean.split(":", 1)[0].split(" - ", 1)[0].strip()
@@ -1313,7 +1329,11 @@ def _tmdb_mmr_similarity(rows: List[int], vn_movies: List[Dict[str, Any]], tmdb_
     rows = list(rows)
     genre = tmdb_idx["raw_genre_unit"][rows]
     short_roots = tmdb_idx.get("short_franchise_roots")
-    keys = [_tmdb_series_key_pair(vn_movies[r], short_roots=short_roots) for r in rows]
+    connector_prefixes = tmdb_idx.get("connector_prefixes")
+    keys = [
+        _tmdb_series_key_pair(vn_movies[r], short_roots=short_roots, connector_prefixes=connector_prefixes)
+        for r in rows
+    ]
     content = has_content = None
     emb_matrix = _tmdb_embedding_matrix(vn_movies)
     if emb_matrix is not None:
@@ -1840,11 +1860,7 @@ def get_recommendations(
         raw_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=n_fetch + len(watched_ids))]
         rec_ids = [x for x in raw_ids if x not in watched_ids][:n_fetch]
     if mmr_lambda < 1.0:
-        liked_series_keys = {
-            sk
-            for sk in (series_key(str(artifacts.get("movies_dict", {}).get(mid, {}).get("title", ""))) for mid in liked_ids)
-            if sk
-        }
+        liked_series_keys = {sk for sk in _ml_series_keys(liked_ids) if sk}
         rec_ids = _mmr_select(
             rec_ids,
             k,
@@ -1903,7 +1919,9 @@ def cold_start_recommend(request: ColdStartRequest):
         raise HTTPException(status_code=503, detail="Required artifacts not loaded")
 
     vn_movies_list = artifacts.get("vn_movies", [])
-    short_roots = _get_tmdb_content_index(vn_movies_list, all_genres)["short_franchise_roots"] if vn_movies_list else set()
+    tmdb_idx_cs = _get_tmdb_content_index(vn_movies_list, all_genres) if vn_movies_list else None
+    short_roots = tmdb_idx_cs["short_franchise_roots"] if tmdb_idx_cs else set()
+    connector_prefixes = tmdb_idx_cs["connector_prefixes"] if tmdb_idx_cs else set()
     ml_work_idx = _get_ml_work_index(movies_dict) if movies_dict else None
     genre_counts: Dict[str, float] = {g: 0.0 for g in all_genres}
     valid_favs: Set[int] = set()
@@ -1925,7 +1943,7 @@ def cold_start_recommend(request: ColdStartRequest):
         if mid in movies_dict:
             valid_favs.add(mid)
             valid_ml_favs.add(mid)
-            sk = series_key(str(movies_dict[mid].get("title", "")))
+            sk = _ml_series_keys([mid])[0]
             if sk:
                 fav_series_keys.add(sk)
             ml_g = _genres_to_list(movies_dict[mid].get("genres", ""))
@@ -1937,7 +1955,7 @@ def cold_start_recommend(request: ColdStartRequest):
             valid_favs.add(mid)
             m_fav = vn_movies_dict[mid]
             selected_tmdb_favs.append(m_fav)
-            for sk in _tmdb_series_key_pair(m_fav, short_roots=short_roots):
+            for sk in _tmdb_series_key_pair(m_fav, short_roots=short_roots, connector_prefixes=connector_prefixes):
                 if sk:
                     fav_series_keys.add(sk)
             tg_list = m_fav.get("tmdb_genres") or []
@@ -2291,6 +2309,7 @@ def recommend_new_releases(
     max_log_pop = tmdb_idx["max_log_pop"]
     max_log_votes = tmdb_idx["max_log_votes"]
     short_roots: Set[str] = tmdb_idx.get("short_franchise_roots", set())
+    connector_prefixes: Set[str] = tmdb_idx.get("connector_prefixes", set())
 
     # Parse optional personalized signals (favorite_movie_ids or user_id liked movies)
     parsed_fav_ids: List[int] = []
@@ -2358,7 +2377,7 @@ def recommend_new_releases(
             valid_fav_count += 1
             selected_ml_mids.append(mid)
             ml_title = str(movies_dict[mid].get("title", ""))
-            sk = series_key(ml_title)
+            sk = _ml_series_keys([mid])[0]
             if sk:
                 selected_series_keys.add(sk)
             ml_norm, ml_yr = (
@@ -2379,7 +2398,7 @@ def recommend_new_releases(
             selected_tmdb_mids.add(mid)
             if m_fav.get("tmdb_id") is not None:
                 selected_tmdb_ids.add(int(m_fav["tmdb_id"]))
-            for sk in _tmdb_series_key_pair(m_fav, short_roots=short_roots):
+            for sk in _tmdb_series_key_pair(m_fav, short_roots=short_roots, connector_prefixes=connector_prefixes):
                 if sk:
                     selected_series_keys.add(sk)
             row_i = mid_to_row.get(mid)
@@ -2465,7 +2484,10 @@ def recommend_new_releases(
             mmr_lambda,
             None,
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[6])] for r in rows], vn_movies, tmdb_idx),
-            series_fn=lambda rows: [_tmdb_series_key_pair(r[6], short_roots=short_roots) for r in rows],
+            series_fn=lambda rows: [
+                _tmdb_series_key_pair(r[6], short_roots=short_roots, connector_prefixes=connector_prefixes)
+                for r in rows
+            ],
         )
         for _, _, _, tmdb_id, cosine, combined_score, m in top_browse:
             status = str(m.get("release_status") or "catalog")
@@ -2879,7 +2901,10 @@ def recommend_new_releases(
             mmr_lambda,
             mmr_rel_slice,
             lambda rows: _tmdb_mmr_similarity([row_of[id(r[8])] for r in rows], vn_movies, tmdb_idx),
-            series_fn=lambda rows: [_tmdb_series_key_pair(r[8], short_roots=short_roots) for r in rows],
+            series_fn=lambda rows: [
+                _tmdb_series_key_pair(r[8], short_roots=short_roots, connector_prefixes=connector_prefixes)
+                for r in rows
+            ],
             fav_series_keys=selected_series_keys,
             seed_groups=seed_groups_for_pool,
             seed_coverage_bonus=1.10,

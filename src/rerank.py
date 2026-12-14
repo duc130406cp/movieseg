@@ -16,7 +16,7 @@ Similarity between two candidates:
 """
 import re
 import unicodedata
-from typing import Callable, Dict, Hashable, List, Mapping, Optional, Sequence, Set, Union
+from typing import Callable, Collection, Dict, Hashable, List, Mapping, Optional, Sequence, Set, Union
 
 import numpy as np
 
@@ -35,6 +35,7 @@ _ARTICLE_RE = re.compile(r",\s*(the|a|an|l'|le|la|les|il|el|der|die|das)$")
 _ROMAN_RE = re.compile(r"^(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})$")      # i .. xxxix
 _PART_WORDS = {"part", "chapter", "episode", "vol", "vol.", "volume", "phần", "tập"}
 _SUBTITLE_CONN_RE = re.compile(r"\s+(?:và|and the)\s+")
+_LEADING_ARTICLES = {"the", "a", "an"}
 
 
 def _is_sequel_number(token: str) -> bool:
@@ -42,24 +43,39 @@ def _is_sequel_number(token: str) -> bool:
 
 
 # ----------------------------------------------------------------------------- series
-def series_key(title: str) -> Optional[str]:
-    """Series key of a title, or None when the key is too short to identify a series.
-
-    Year in brackets removed, lower case, cut before ':' or ' - ', trailing ", The"-style article
-    dropped, trailing sequel numbers / roman numerals / "part N" removed. A key counts only with
-    >= 2 words or >= 8 characters ("Heat (1995)" is not a series; "Toy Story 2" -> "toy story").
-    """
+def _strip_title_prefix(title: str) -> str:
     s = unicodedata.normalize("NFC", str(title or "")).strip()
     s = _YEAR_RE.sub("", s).strip().lower()
     for sep in (":", " - "):
         pos = s.find(sep)
         if pos > 0:
             s = s[:pos]
-    s = _ARTICLE_RE.sub("", s.strip()).strip()
+    return _ARTICLE_RE.sub("", s.strip()).strip()
+
+
+def _allow_connector_prefix(prefix: str, known_prefixes: Optional[Collection[str]]) -> bool:
+    """Cut before 'và' / 'and the' only when prefix is a comma-free >=3-word phrase
+    or is explicitly confirmed in ``known_prefixes``."""
+    if not prefix or "," in prefix:
+        return False
+    if known_prefixes is not None and prefix in known_prefixes:
+        return True
+    return len(prefix.split()) >= 3
+
+
+def series_key(title: str, known_prefixes: Optional[Collection[str]] = None) -> Optional[str]:
+    """Series key of a title, or None when the key is too short to identify a series.
+
+    Year in brackets removed, lower case, cut before ':' or ' - ', trailing ", The"-style article
+    dropped, cut before 'và' / 'and the' only when the comma-free prefix has >= 3 words or is
+    confirmed in ``known_prefixes`` (>= 2 distinct movies), and trailing sequel numbers / roman
+    numerals / "part N" removed. A key counts only with >= 2 words or >= 8 characters.
+    """
+    s = _strip_title_prefix(title)
     conn_match = _SUBTITLE_CONN_RE.search(s)
     if conn_match:
         prefix = s[: conn_match.start()].strip()
-        if len(prefix.split()) >= 2 and len(prefix) >= 10:
+        if _allow_connector_prefix(prefix, known_prefixes):
             s = prefix
     tokens = re.sub(r"[\s\-–—,.]+$", "", s).split()
     while len(tokens) > 1 and _is_sequel_number(tokens[-1]):
@@ -72,6 +88,54 @@ def series_key(title: str) -> Optional[str]:
     if len(s.split()) >= 2 or len(s) >= 8:
         return s
     return None
+
+
+def series_connector_prefixes(
+    title_groups: Sequence[Union[str, Sequence[Optional[str]]]],
+) -> Set[str]:
+    """Return connector prefixes (before 'và' / 'and the') confirmed by >= 2 distinct movies.
+
+    Each entry in ``title_groups`` is either one title string or a sequence of alternate titles
+    for the same movie (e.g. title, original_title, english_title), so multiple fields of a
+    single movie count once. A comma-free prefix ``p`` qualifies when either:
+    - ``p`` is already the base ``series_key`` of >= 2 distinct movies (e.g. 'deadpool' from
+      'Deadpool' + 'Deadpool 2'), or
+    - ``p`` appears as the connector prefix of >= 2 distinct movies with >= 2 words, >= 10 chars,
+      and is not a bare English-article + noun pair like 'the princess'.
+    """
+    base_counts: Dict[str, int] = {}
+    conn_counts: Dict[str, int] = {}
+    for group in title_groups:
+        titles = (group,) if isinstance(group, str) else group
+        movie_bases: Set[str] = set()
+        movie_conns: Set[str] = set()
+        for raw in titles:
+            if not raw:
+                continue
+            bk = series_key(raw)
+            if bk:
+                movie_bases.add(bk)
+            s = _strip_title_prefix(raw)
+            m = _SUBTITLE_CONN_RE.search(s)
+            if m:
+                prefix = s[: m.start()].strip()
+                if prefix and "," not in prefix:
+                    movie_conns.add(prefix)
+        for bk in movie_bases:
+            base_counts[bk] = base_counts.get(bk, 0) + 1
+        for cp in movie_conns:
+            conn_counts[cp] = conn_counts.get(cp, 0) + 1
+
+    confirmed: Set[str] = set()
+    for p, cnt in base_counts.items():
+        if cnt >= 2 and "," not in p:
+            confirmed.add(p)
+    for p, cnt in conn_counts.items():
+        if cnt >= 2 and "," not in p:
+            toks = p.split()
+            if len(toks) >= 2 and len(p) >= 10 and not (len(toks) == 2 and toks[0] in _LEADING_ARTICLES):
+                confirmed.add(p)
+    return confirmed
 
 
 def _iter_series_keys(item: SeriesKeyItem) -> List[str]:
@@ -103,7 +167,9 @@ def series_matrix(keys: Sequence[SeriesKeyItem]) -> np.ndarray:
 
 def count_same_series(ids: Sequence[Hashable], titles: Mapping[Hashable, str]) -> int:
     """Number of items in ``ids`` that share a series key with at least one other item."""
-    keys = [series_key(titles.get(i, "")) for i in ids]
+    raw_titles = [titles.get(i, "") for i in ids]
+    known = series_connector_prefixes(raw_titles)
+    keys = [series_key(t, known_prefixes=known) for t in raw_titles]
     return int(series_matrix(keys).any(axis=1).sum())
 
 
