@@ -4,6 +4,7 @@ No model is downloaded: embeddings are small fake matrices aligned with a fake c
 """
 import json
 import logging
+import time
 
 import numpy as np
 import pytest
@@ -296,8 +297,12 @@ def test_semantic_score_stable_across_category_filters(swap_artifacts):
 def test_invalid_favorite_movie_ids_and_unknown_user_validation():
     bad = client.get("/recommend/new-releases?favorite_movie_ids=--1")
     assert bad.status_code == 422
+    neg = client.get("/recommend/new-releases?favorite_movie_ids=-1")
+    assert neg.status_code == 422
     bad_tok = client.get("/recommend/new-releases?favorite_movie_ids=1,abc")
     assert bad_tok.status_code == 422
+    unknown_id = client.get("/recommend/new-releases?favorite_movie_ids=99999999")
+    assert unknown_id.status_code == 422
     missing_user = client.get("/recommend/new-releases?user_id=999999")
     assert missing_user.status_code == 404
 
@@ -306,3 +311,460 @@ def test_family_drama_downweights_childrens_genre_weight():
     assert api.main._tmdb_genre_weight("Children's", ["Drama", "Family"]) == pytest.approx(0.25)
     assert api.main._tmdb_genre_weight("Drama", ["Drama", "Family"]) == pytest.approx(1.0)
     assert api.main._tmdb_genre_weight("Children's", ["Animation", "Family", "Comedy"]) == pytest.approx(1.0)
+
+
+def test_kids_guard_blocks_adult_animation_on_tmdb(swap_artifacts):
+    movies = [
+        {
+            "movie_id": 1009001,
+            "tmdb_id": 9001,
+            "title": "Doraemon Test (2025)",
+            "original_title": "Doraemon",
+            "english_title": "Doraemon",
+            "genres": ["Animation", "Children's", "Fantasy"],
+            "tmdb_genres": ["Animation", "Family", "Fantasy"],
+            "original_language": "ja",
+            "release_date": "2025-01-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 7.5,
+            "vote_count": 200,
+            "popularity": 30.0,
+            "overview": "Family kids anime adventure.",
+        },
+        {
+            "movie_id": 1009002,
+            "tmdb_id": 9002,
+            "title": "Chainsaw Man Adult Test (2025)",
+            "original_title": "Chainsaw Man",
+            "english_title": "Chainsaw Man",
+            "genres": ["Action", "Animation", "Fantasy"],
+            "tmdb_genres": ["Action", "Animation", "Fantasy"],
+            "original_language": "ja",
+            "release_date": "2025-02-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.7,
+            "vote_count": 1500,
+            "popularity": 95.0,
+            "overview": "Violent devil hunter action.",
+        },
+        {
+            "movie_id": 1009003,
+            "tmdb_id": 9003,
+            "title": "Totoro Kids Safe (2025)",
+            "original_title": "My Neighbor Totoro",
+            "english_title": "My Neighbor Totoro",
+            "genres": ["Animation", "Children's", "Fantasy"],
+            "tmdb_genres": ["Animation", "Family", "Fantasy"],
+            "original_language": "ja",
+            "release_date": "2025-03-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.0,
+            "vote_count": 2000,
+            "popularity": 40.0,
+            "overview": "Gentle kids forest adventure.",
+        },
+        {
+            "movie_id": 1009004,
+            "tmdb_id": 9004,
+            "title": "Ponyo Kids Safe (2025)",
+            "original_title": "Ponyo",
+            "english_title": "Ponyo",
+            "genres": ["Animation", "Children's", "Fantasy"],
+            "tmdb_genres": ["Animation", "Family", "Fantasy"],
+            "original_language": "ja",
+            "release_date": "2025-04-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 7.8,
+            "vote_count": 1800,
+            "popularity": 35.0,
+            "overview": "Kids ocean fantasy.",
+        },
+    ]
+    emb = np.tile(np.eye(1, 16, dtype=np.float32), (len(movies), 1))
+    loaded = {"unit": emb, "row": {m["movie_id"]: i for i, m in enumerate(movies)}, "model": "fake", "dim": 16}
+    swap_artifacts(vn_movies=movies, vn_movies_dict={m["movie_id"]: m for m in movies}, tmdb_embeddings=loaded)
+
+    res = client.get("/recommend/new-releases?k=2&favorite_movie_ids=1009001&mmr_lambda=0.75")
+    assert res.status_code == 200
+    rec_ids = [r["movie_id"] for r in res.json()["recommendations"]]
+    assert 1009002 not in rec_ids
+    assert set(rec_ids) == {1009003, 1009004}
+
+
+def test_short_franchise_root_and_cross_catalog_dedup(swap_artifacts):
+    movies = [
+        {
+            "movie_id": 1438631,
+            "tmdb_id": 438631,
+            "title": "Hành Tinh Cát (2021)",
+            "original_title": "Dune",
+            "english_title": "Dune",
+            "genres": ["Adventure", "Sci-Fi"],
+            "tmdb_genres": ["Adventure", "Science Fiction"],
+            "original_language": "en",
+            "release_date": "2021-10-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 7.8,
+            "vote_count": 16000,
+            "popularity": 90.0,
+            "overview": "Desert planet sci-fi epic.",
+        },
+        {
+            "movie_id": 1693134,
+            "tmdb_id": 693134,
+            "title": "Hành Tinh Cát: Phần Hai (2024)",
+            "original_title": "Dune: Part Two",
+            "english_title": "Dune: Part Two",
+            "genres": ["Adventure", "Sci-Fi"],
+            "tmdb_genres": ["Adventure", "Science Fiction"],
+            "original_language": "en",
+            "release_date": "2024-03-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.2,
+            "vote_count": 9000,
+            "popularity": 85.0,
+            "overview": "Sequel to Dune.",
+        },
+        {
+            "movie_id": 2170608,
+            "tmdb_id": 1170608,
+            "title": "Dune: Hành Tinh Cát - Phần Ba (2026)",
+            "original_title": "Dune: Part Three",
+            "english_title": "Dune: Part Three",
+            "genres": ["Adventure", "Sci-Fi"],
+            "tmdb_genres": ["Adventure", "Science Fiction"],
+            "original_language": "en",
+            "release_date": "2026-12-01",
+            "release_status": "coming_soon",
+            "is_vietnamese": False,
+            "vote_average": 7.0,
+            "vote_count": 50,
+            "popularity": 70.0,
+            "overview": "Third Dune movie.",
+        },
+        {
+            "movie_id": 1000011,
+            "tmdb_id": 11,
+            "title": "Chiến Tranh Giữa Các Vì Sao: Phần IV - Niềm Hy Vọng Mới (2027)",
+            "original_title": "Star Wars",
+            "english_title": "Star Wars",
+            "genres": ["Action", "Adventure", "Sci-Fi"],
+            "tmdb_genres": ["Action", "Adventure", "Science Fiction"],
+            "original_language": "en",
+            "release_date": "2027-01-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.2,
+            "vote_count": 20000,
+            "popularity": 80.0,
+            "overview": "Classic space opera.",
+        },
+        {
+            "movie_id": 1157336,
+            "tmdb_id": 157336,
+            "title": "Hố Đen Tử Thần (2014)",
+            "original_title": "Interstellar",
+            "english_title": "Interstellar",
+            "genres": ["Adventure", "Drama", "Sci-Fi"],
+            "tmdb_genres": ["Adventure", "Drama", "Science Fiction"],
+            "original_language": "en",
+            "release_date": "2014-11-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 8.4,
+            "vote_count": 30000,
+            "popularity": 82.0,
+            "overview": "Space exploration sci-fi.",
+        },
+    ]
+    roots = api.main._extract_short_franchise_roots(movies)
+    assert "dune" in roots
+    assert "dune" in api.main._tmdb_series_key_pair(movies[0], short_roots=roots)
+    assert "dune" in api.main._tmdb_series_key_pair(movies[1], short_roots=roots)
+    assert "dune" in api.main._tmdb_series_key_pair(movies[2], short_roots=roots)
+
+    assert api.main._ml_work_matches_tmdb("star wars episode iv a new hope", 1977, movies[3])
+    assert not api.main._ml_work_matches_tmdb("star wars episode v the empire strikes back", 1980, movies[3])
+
+    emb = np.tile(np.eye(1, 16, dtype=np.float32), (len(movies), 1))
+    loaded = {"unit": emb, "row": {m["movie_id"]: i for i, m in enumerate(movies)}, "model": "fake", "dim": 16}
+    swap_artifacts(vn_movies=movies, vn_movies_dict={m["movie_id"]: m for m in movies}, tmdb_embeddings=loaded)
+
+    res = client.get("/recommend/new-releases?k=2&favorite_movie_ids=1438631&mmr_lambda=0.75")
+    assert res.status_code == 200
+    rec_ids = [r["movie_id"] for r in res.json()["recommendations"]]
+    dune_count = sum(1 for rid in rec_ids if rid in {1693134, 2170608})
+    assert dune_count <= 1
+
+
+def test_strict_kids_guard_and_total_candidates():
+    cs_pop = client.post(
+        "/recommend/cold-start",
+        json={"favorite_movie_ids": [1], "model": "cluster_popularity", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert cs_pop.status_code == 200
+    cs_pop_recs = cs_pop.json()["recommendations"]
+    cs_pop_ids = {r["movie_id"] for r in cs_pop_recs}
+    assert 2858 not in cs_pop_ids and 2396 not in cs_pop_ids
+    for item in cs_pop_recs:
+        ml_g = set(str(item.get("genres") or "").split("|"))
+        assert "Children's" in ml_g
+        assert not (ml_g & {"Horror", "Thriller", "War", "Film-Noir"})
+
+    cs_cl50 = client.post(
+        "/recommend/cold-start",
+        json={"favorite_movie_ids": [1], "model": "cluster", "k": 50, "mmr_lambda": 0.75},
+    )
+    assert cs_cl50.status_code == 200
+    cs_cl50_recs = cs_cl50.json()["recommendations"]
+    assert 2858 not in {r["movie_id"] for r in cs_cl50_recs}
+    assert all("Children's" in set(str(r.get("genres") or "").split("|")) for r in cs_cl50_recs)
+
+    res = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1", "category": "coming_soon", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    recs = body["recommendations"]
+    assert body["total_candidates"] == 2 and len(recs) == 2
+    for item in recs:
+        ml_g = set(str(item.get("genres") or "").split("|"))
+        tmdb_g = set(item.get("tmdb_genres") or [])
+        assert "Horror" not in ml_g and "Horror" not in tmdb_g
+
+    vn50 = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1", "category": "vn", "k": 50, "mmr_lambda": 0.75},
+    )
+    assert vn50.status_code == 200
+    assert 1623897 not in {r["movie_id"] for r in vn50.json()["recommendations"]}
+
+    for kids_seed in ("1020352", "1321612"):
+        rk = client.get(
+            "/recommend/new-releases",
+            params={"favorite_movie_ids": kids_seed, "category": "coming_soon", "k": 10, "mmr_lambda": 0.75},
+        )
+        assert rk.status_code == 200
+        kb = rk.json()
+        assert kb["total_candidates"] == 2
+        assert all("Horror" not in str(r.get("genres") or "") for r in kb["recommendations"])
+
+    adult_family = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1623897", "category": "coming_soon", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert adult_family.status_code == 200
+    assert adult_family.json()["total_candidates"] == 6
+
+
+def test_mmr_pagination_prefix_stability():
+    # TMDB personalized k=10 vs k=50 (Toy Story @ 0.75 and Dune @ 0.55)
+    for params in (
+        {"favorite_movie_ids": "1", "mmr_lambda": 0.75},
+        {"favorite_movie_ids": "1438631", "mmr_lambda": 0.55},
+        {"favorite_movie_ids": "1438631,2210973", "mmr_lambda": 0.75},
+    ):
+        r10 = client.get("/recommend/new-releases", params={**params, "k": 10})
+        r50 = client.get("/recommend/new-releases", params={**params, "k": 50})
+        assert r10.status_code == 200 and r50.status_code == 200
+        ids10 = [r["movie_id"] for r in r10.json()["recommendations"]]
+        ids50 = [r["movie_id"] for r in r50.json()["recommendations"]]
+        assert ids50[: len(ids10)] == ids10
+
+    # Cold-start & existing-user k=10 vs k=50
+    cs10 = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1], "model": "cluster", "k": 10, "mmr_lambda": 0.75})
+    cs50 = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1], "model": "cluster", "k": 50, "mmr_lambda": 0.75})
+    assert cs10.status_code == 200 and cs50.status_code == 200
+    cs10_ids = [r["movie_id"] for r in cs10.json()["recommendations"]]
+    cs50_ids = [r["movie_id"] for r in cs50.json()["recommendations"]]
+    assert cs50_ids[: len(cs10_ids)] == cs10_ids
+
+    u10 = client.get("/users/1/recommendations", params={"model": "cluster", "k": 10, "mmr_lambda": 0.75})
+    u50 = client.get("/users/1/recommendations", params={"model": "cluster", "k": 50, "mmr_lambda": 0.75})
+    assert u10.status_code == 200 and u50.status_code == 200
+    u10_ids = [r["movie_id"] for r in u10.json()["recommendations"]]
+    u50_ids = [r["movie_id"] for r in u50.json()["recommendations"]]
+    assert u50_ids[: len(u10_ids)] == u10_ids
+
+
+def test_remake_year_guard_and_reverse_tmdb_to_ml_dedup():
+    ml_norm, ml_yr = api.main._normalize_work_info("Beauty and the Beast (1991)")
+    assert ml_yr == 1991
+    assert not api.main._ml_work_matches_tmdb(
+        ml_norm,
+        ml_yr,
+        {
+            "title": "Beauty and the Beast",
+            "original_title": "Beauty and the Beast",
+            "english_title": "Beauty and the Beast",
+            "release_date": "2017-03-16",
+        },
+    )
+    assert api.main._ml_work_matches_tmdb(
+        ml_norm,
+        ml_yr,
+        {
+            "title": "Beauty and the Beast",
+            "original_title": "Beauty and the Beast",
+            "english_title": "Beauty and the Beast",
+            "release_date": "1991-11-22",
+        },
+    )
+
+    res = client.post(
+        "/recommend/cold-start",
+        json={"favorite_movie_ids": [1000011], "model": "cluster", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert res.status_code == 200
+    rec_ids = [r["movie_id"] for r in res.json()["recommendations"]]
+    assert 260 not in rec_ids
+
+
+def test_user_id_new_releases_dedup_fast_and_rereleases():
+    t0 = time.perf_counter()
+    u42 = client.get("/recommend/new-releases", params={"user_id": 42, "k": 10, "mmr_lambda": 0.75})
+    elapsed = time.perf_counter() - t0
+    assert u42.status_code == 200
+    assert elapsed < 0.5
+
+    r_rosetta = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "3010", "category": "now_showing", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert r_rosetta.status_code == 200
+    assert 1011489 not in {r["movie_id"] for r in r_rosetta.json()["recommendations"]}
+
+    r_jaws_tmdb = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1387", "k": 100, "mmr_lambda": 1.0},
+    )
+    assert r_jaws_tmdb.status_code == 200
+    assert 1000578 not in {r["movie_id"] for r in r_jaws_tmdb.json()["recommendations"]}
+
+    r_jaws_ml = client.post(
+        "/recommend/cold-start",
+        json={"favorite_movie_ids": [1000578], "model": "cluster", "k": 50, "mmr_lambda": 0.75},
+    )
+    assert r_jaws_ml.status_code == 200
+    assert 1387 not in {r["movie_id"] for r in r_jaws_ml.json()["recommendations"]}
+
+
+def test_generic_subtitle_does_not_collide_franchise_keys():
+    k_silent = {
+        k
+        for k in api.main._tmdb_series_key_pair(
+            {
+                "title": "Dáng Hình Thanh Âm (2017)",
+                "original_title": "A Silent Voice: The Movie",
+                "english_title": "A Silent Voice: The Movie",
+            }
+        )
+        if k
+    }
+    k_gabby = {
+        k
+        for k in api.main._tmdb_series_key_pair(
+            {
+                "title": "Nhà Búp Bê Của Gabby: Phim Điện Ảnh (2025)",
+                "original_title": "Gabby's Dollhouse: The Movie",
+                "english_title": "Gabby's Dollhouse: The Movie",
+            }
+        )
+        if k
+    }
+    assert not (k_silent & k_gabby)
+
+
+def test_mixed_ml_and_tmdb_preserves_both_tastes():
+    res = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1,2210973", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert res.status_code == 200
+    recs = res.json()["recommendations"]
+    assert len(recs) == 10
+    vn_count = sum(1 for r in recs if r.get("is_vietnamese"))
+    anim_count = sum(1 for r in recs if "Animation" in str(r.get("genres") or ""))
+    assert vn_count >= 2 and anim_count >= 2
+
+
+def test_existing_user_excludes_val_and_truthful_model_reasons():
+    val_42 = set(api.main.artifacts.get("val_user_ratings", {}).get(42, {}).keys())
+    train_42 = set(api.main._get_user_history(42).keys())
+    r_cp = client.get("/users/42/recommendations", params={"k": 10, "model": "cluster_popularity", "mmr_lambda": 0.75})
+    assert r_cp.status_code == 200
+    rec_ids = {r["movie_id"] for r in r_cp.json()["recommendations"]}
+    assert not (rec_ids & train_42)
+    assert not (rec_ids & val_42)
+
+    for non_cluster_model in ("itemcf", "ncf"):
+        ru = client.get("/users/1/recommendations", params={"k": 5, "model": non_cluster_model})
+        assert ru.status_code == 200
+        for item in ru.json()["recommendations"]:
+            if "matched_rule" not in item:
+                assert "Cụm #" not in item["reason"]
+
+
+def test_multi_taste_preservation_and_prefix_stability():
+    # 4-taste TMDB: Your Name (1372058) + Get Out (1419430) + Mai (2210973) + Mad Max (1076341)
+    q4 = {"favorite_movie_ids": "1372058,1419430,2210973,1076341", "mmr_lambda": 0.75}
+    r10 = client.get("/recommend/new-releases", params={**q4, "k": 10})
+    r50 = client.get("/recommend/new-releases", params={**q4, "k": 50})
+    assert r10.status_code == 200 and r50.status_code == 200
+    recs4 = r10.json()["recommendations"]
+    assert any(r.get("is_vietnamese") for r in recs4)
+    assert any("Horror" in str(r.get("genres") or "") for r in recs4)
+    assert any("Animation" in str(r.get("genres") or "") for r in recs4)
+    assert [r["movie_id"] for r in r50.json()["recommendations"]][:10] == [r["movie_id"] for r in recs4]
+
+    # Dual MovieLens: Toy Story (1) + Matrix (2571)
+    q2 = {"favorite_movie_ids": "1,2571", "mmr_lambda": 0.75}
+    m10 = client.get("/recommend/new-releases", params={**q2, "k": 10})
+    m50 = client.get("/recommend/new-releases", params={**q2, "k": 50})
+    assert m10.status_code == 200 and m50.status_code == 200
+    recs2 = m10.json()["recommendations"]
+    assert any("Animation" in str(r.get("genres") or "") for r in recs2)
+    assert sum(1 for r in recs2 if "Animation" not in str(r.get("genres") or "") and ("Sci-Fi" in str(r.get("genres") or "") or "Action" in str(r.get("genres") or ""))) >= 2
+    assert [r["movie_id"] for r in m50.json()["recommendations"]][:10] == [r["movie_id"] for r in recs2]
+
+
+def test_low_vote_guardrail_on_vn_romance():
+    res = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "2210973,1618010", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert res.status_code == 200
+    recs = res.json()["recommendations"]
+    assert len(recs) == 10
+    assert recs[0]["vote_count"] >= 10
+    assert all(not r["title"].startswith("Kiều (") for r in recs)
+
+
+def test_mixed_kids_adult_cold_start_bool_validation_and_lang_label():
+    cs = client.post(
+        "/recommend/cold-start",
+        json={"favorite_movie_ids": [1, 2210973], "model": "cluster", "k": 10, "mmr_lambda": 0.75},
+    )
+    assert cs.status_code == 200
+    assert 2700 not in {r["movie_id"] for r in cs.json()["recommendations"]}
+
+    bool_res = client.post("/recommend/cold-start", json={"favorite_movie_ids": [True], "k": 5})
+    assert bool_res.status_code == 422
+
+    dune = client.get(
+        "/recommend/new-releases",
+        params={"favorite_movie_ids": "1438631", "k": 5, "mmr_lambda": 0.75},
+    )
+    assert dune.status_code == 200
+    reasons_text = " | ".join(r["reason"] for r in dune.json()["recommendations"])
+    assert "cùng phim Anh" not in reasons_text
+    assert "nói tiếng Anh" in reasons_text
+
+

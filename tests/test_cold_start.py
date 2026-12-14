@@ -87,13 +87,14 @@ def test_cluster_assignment_matches_endpoint(data, monkeypatch):
                        ("cluster_model", ctx.cluster_model), ("cluster_mf", dummy)):
         monkeypatch.setitem(api.main.artifacts, key, value)
     client = TestClient(api.main.app)
-    examples = [[1, 2, 3], [10, 20, 30, 40, 50], [5], [7, 7, 8], [999_999, 4], list(range(1, 11))]
+    examples = [[1, 2, 3], [10, 20, 30, 40, 50], [5], [7, 7, 8], [4], list(range(1, 11))]
     examples += [cs.sample_seed_movies(data["train_likes"][u], 3, 0, u) for u in data["cold_tune"][:5]]
     for favourites in examples:
         response = client.post("/recommend/cold-start", json={"favorite_movie_ids": favourites, "k": 5})
         assert response.status_code == 200
         assert response.json()["predicted_cluster"] == cs.assign_cluster(
             ctx.cluster_model, favourites, ctx.movies_dict, ctx.all_genres)
+    assert client.post("/recommend/cold-start", json={"favorite_movie_ids": [999_999, 4], "k": 5}).status_code == 422
     inputs = cs.ColdInputs(ctx, data["cold_tune"], 5, 0, data["train_likes"], data["all_likes"])
     assert inputs.clusters.tolist() == [ctx.assign(s) for s in inputs.seeds]
 

@@ -12,7 +12,7 @@ from src.rules import export_rules_artifacts
 
 
 def generate_eda_stats(
-    models_dir: Path = Path("models/v1"),
+    models_dir: Path = Path("models/artifacts"),
     processed_dir: Path = Path("data/processed"),
 ) -> None:
     train_df = pd.read_parquet(processed_dir / "train.parquet")
@@ -116,7 +116,7 @@ def generate_eda_stats(
 
 
 def generate_cluster_pca_sample(
-    models_dir: Path = Path("models/v1"),
+    models_dir: Path = Path("models/artifacts"),
     processed_dir: Path = Path("data/processed"),
 ) -> None:
     train_df = pd.read_parquet(processed_dir / "train.parquet")
@@ -151,7 +151,7 @@ def generate_cluster_pca_sample(
 
 
 def generate_cluster_rules(
-    models_dir: Path = Path("models/v1"),
+    models_dir: Path = Path("models/artifacts"),
     processed_dir: Path = Path("data/processed"),
 ) -> None:
     train_df = pd.read_parquet(processed_dir / "train.parquet")
@@ -163,7 +163,7 @@ def generate_cluster_rules(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate EDA, PCA sample, and rules extras.")
-    parser.add_argument("--out", type=Path, default=Path("models/v1"))
+    parser.add_argument("--out", type=Path, default=Path("models/artifacts"))
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
     return parser.parse_args()
 

@@ -417,7 +417,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--itemcf-only", action="store_true", help="Fit/evaluate Item-CF and preserve other model results.")
     parser.add_argument(
         "--mf-config", type=Path, default=None,
-        help="tuning.json (e.g. models/v2/tuning.json): Global MF uses global_mf.final (fixed epochs_used); "
+        help="tuning.json (e.g. models/artifacts/tuning.json): Global MF uses global_mf.final (fixed epochs_used); "
              "if present, cluster_aware_mf.final (per-cluster early stopping on val), cluster_bias_mf.final "
              "(fixed epochs_used) and cluster_popularity.final are used and the last two are added to the "
              "evaluation. Omit to keep the previous fixed params and model set.",
