@@ -27,42 +27,42 @@ wheels/
 venv/
 ENV/
 
-# Data and Cache (do not track large datasets)
+# Data
 data/*
 
-# Model artifacts (commit ready-to-run models/artifacts/; ignore local/scratch folders)
+# Models
 models/*
 !models/artifacts/
 
-# Results and logs
+# Results & logs
 results/*
 !results/*.csv
 !results/*.json
 *.log
 
-# Jupyter Notebook checkpoints
+# Jupyter
 .ipynb_checkpoints/
 
-# IDE / OS specific
+# IDE & OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# Node / Next.js (for ui/)
+# Node / Next.js
 node_modules/
 .next/
 out/
 
-# Local reference documents (proposal, specs for devs & agents)
+# References
 references/
 
-# Environment variables & secrets
+# Env
 .env
 .env.*
 !.env.example
 
-# Testing & temporary
+# Testing & temp
 .pytest_cache/
 .coverage
 htmlcov/

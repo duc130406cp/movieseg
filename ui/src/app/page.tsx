@@ -1127,7 +1127,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--text-primary)]">
-      {/* Quiet 56px Top Bar */}
+      {/* Top bar */}
       <header className="sticky top-0 z-30 h-14 border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="max-w-[1320px] h-full mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -1260,7 +1260,7 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Asymmetric 7:5 row: Primary Chart + Ranked Top Movies */}
+            {/* Ratings & top movies */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-7 bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
                 <h2 className="text-[16px] font-medium text-[var(--text-primary)]">Phân phối điểm đánh giá</h2>
@@ -1343,7 +1343,7 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Second 7:5 row: Top Genres + Demographics */}
+            {/* Genres & demographics */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className="lg:col-span-7 bg-[var(--surface)] p-5 rounded-[12px] border border-[var(--border)] shadow-[var(--shadow-sm)] space-y-4">
                 <h2 className="text-[16px] font-medium text-[var(--text-primary)]">Thể loại được đánh giá nhiều nhất</h2>
@@ -2262,7 +2262,7 @@ export default function Home() {
               </div>
             )}
 
-            {/* Slim Diversity Bar positioned below input & right above recommendation results */}
+            {/* MMR bar */}
             <div className="bg-[var(--surface)] px-4 py-2.5 rounded-[10px] border border-[var(--border)] shadow-[var(--shadow-sm)] flex flex-wrap items-center justify-between gap-2.5">
               <span className="text-[13px] font-medium text-[var(--text-primary)]">
                 Độ đa dạng

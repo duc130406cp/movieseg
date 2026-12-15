@@ -9,7 +9,6 @@ export function BrandLogo({ className = "w-7 h-7" }: { className?: string }) {
       className={className}
       aria-hidden="true"
     >
-      {/* Film strip frame */}
       <rect
         x="3"
         y="4.5"
@@ -19,14 +18,11 @@ export function BrandLogo({ className = "w-7 h-7" }: { className?: string }) {
         stroke="currentColor"
         strokeWidth="1.6"
       />
-      {/* Sprocket holes on left film edge */}
       <line x1="7" y1="4.5" x2="7" y2="23.5" stroke="currentColor" strokeWidth="1.2" opacity="0.55" />
       <rect x="4.5" y="7.5" width="1.4" height="2" rx="0.4" fill="currentColor" opacity="0.65" />
       <rect x="4.5" y="13" width="1.4" height="2" rx="0.4" fill="currentColor" opacity="0.65" />
       <rect x="4.5" y="18.5" width="1.4" height="2" rx="0.4" fill="currentColor" opacity="0.65" />
-      {/* Film frame divider */}
       <line x1="7" y1="14" x2="12.5" y2="14" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
-      {/* Magnifying lens inspecting the film strip */}
       <circle
         cx="17.5"
         cy="17"

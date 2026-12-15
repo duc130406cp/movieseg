@@ -83,7 +83,7 @@ def _write(tmp_path, emb, ids, dim=None):
     (tmp_path / "vn_embeddings_meta.json").write_text(json.dumps(meta), "utf-8")
 
 
-# ----------------------------------------------------------------------------- loading / fallback
+# loading / fallback
 def test_load_embeddings_missing_or_mismatched_falls_back_with_warning(tmp_path, caplog):
     movies, theme_of = _catalog(2)
     ids = [m["movie_id"] for m in movies]
@@ -144,7 +144,7 @@ def test_embeddings_not_covering_catalogue_fall_back(swap_artifacts):
     assert all("semantic_score" not in rec for rec in body["recommendations"])
 
 
-# ----------------------------------------------------------------------------- semantic Tier 1
+# semantic Tier 1
 @pytest.mark.parametrize("lam", [1.0, 0.75, 0.3])
 def test_semantic_score_with_tmdb_favourites(swap_artifacts, lam):
     movies, theme_of = _use_fake(swap_artifacts)

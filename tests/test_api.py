@@ -967,7 +967,7 @@ def test_unknown_user_recommendations_returns_404():
     assert res.status_code == 404
 
 
-# ---------------------------------------------------------------- MMR re-ranking (mmr_lambda)
+# MMR re-ranking
 def _conan_catalog():
     sample = []
     for i in range(12):

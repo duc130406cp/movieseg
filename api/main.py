@@ -78,7 +78,7 @@ def _fuzzy_pair_ratio(q_norm: str, cand: str, threshold: float = 0.72) -> float:
     len_c = len(cand)
     if len_q == 0 or len_c == 0:
         return 0.0
-    # Upper bound on SequenceMatcher.ratio(): 2 * min(a, b) / (a + b)
+    # Quick upper bound on SequenceMatcher ratio
     if (2.0 * min(len_q, len_c)) / (len_q + len_c) < threshold:
         return 0.0
     sm = difflib.SequenceMatcher(None, q_norm, cand)
@@ -274,7 +274,7 @@ def load_artifacts():
     else:
         artifacts["test_liked_items"] = {}
 
-    # MMR re-ranking: MF item factors (MovieLens) and optional TMDB embeddings, L2-normalised once.
+    # L2-normalised item factors & TMDB embeddings for MMR
     q_path, q_ids_path = MODELS_DIR / "global_mf" / "Q.npy", MODELS_DIR / "global_mf" / "movie_ids.npy"
     if q_path.exists() and q_ids_path.exists():
         q_mat, q_ids = np.load(q_path, allow_pickle=False), np.load(q_ids_path, allow_pickle=False)
@@ -315,7 +315,7 @@ def _load_tmdb_embeddings(
             elif not np.isfinite(emb).all():
                 status = "mismatch: non-finite values"
             else:
-                # Mean-centred: e' = normalize(e - mu), mu over the whole catalogue (.npy unchanged).
+                # Mean-centred unit embeddings; .npy on disk stays unchanged
                 loaded = {
                     "unit": center_rows(emb).astype(np.float32),
                     "row": {mid: idx for idx, mid in enumerate(meta_ids)},
@@ -547,7 +547,7 @@ def _get_tmdb_search_index() -> List[Dict[str, Any]]:
         status = str(m.get("release_status") or "catalog")
         popularity = float(m.get("popularity") or 0.0)
         vote_cnt = max(0, int(m.get("vote_count") or 0))
-        # Comparable log-scale prominence to MovieLens log1p(like_count) in [0, ~8]
+        # Log-scale prominence aligned with MovieLens like_count
         pop_score = 0.55 * math.log1p(max(0.0, popularity)) + 0.45 * math.log1p(vote_cnt)
         entries.append(
             {
@@ -723,7 +723,7 @@ def _is_tmdb_kids_movie(ml_genres: Sequence[str], tmdb_genres: Iterable[Any]) ->
         return False
     if "Crime" in ml_gset and "Animation" not in ml_gset:
         return False
-    # Exclude adult Family dramas/romances (e.g. "Thưa mẹ con đi": Drama|Family|Romance without Animation/Fantasy)
+    # Exclude adult Family dramas/romances lacking Animation/Fantasy
     is_anim_or_fantasy = ("Animation" in ml_gset) or ("Fantasy" in ml_gset) or ("Fantasy" in tg_set)
     if not is_anim_or_fantasy and bool(ml_gset & {"Drama", "Romance"}):
         return False
@@ -737,7 +737,7 @@ def _is_tmdb_kids_hard_unsafe(ml_genres: Sequence[str], tmdb_genres: Iterable[An
         return True
     if "Crime" in ml_gset and "Animation" not in ml_gset:
         return True
-    # Shonen / violent action anime (e.g. Chainsaw Man, Demon Slayer) lacks Children's/Family and carries Action
+    # Exclude violent/shonen action anime lacking Children's/Family
     if "Action" in ml_gset and "Children's" not in ml_gset and "Family" not in tg_set:
         return True
     if "Animation" in ml_gset and "Romance" in ml_gset and "Children's" not in ml_gset and "Family" not in tg_set:
@@ -784,7 +784,7 @@ def _normalize_work_info(raw_title: str) -> Tuple[str, Optional[int]]:
 def _work_years_compatible(ml_year: Optional[int], tmdb_year: Optional[int], tmdb_id: int) -> bool:
     if ml_year is None or tmdb_year is None or abs(ml_year - tmdb_year) <= 2:
         return True
-    # Classic pre-2001 films with low TMDB IDs that got theatrical re-releases in VN in 2020+ (e.g. Rosetta 1999 -> 2026, Jaws 1975 -> 2026)
+    # Allow pre-2001 classics with 2020+ VN re-release years
     return 0 < tmdb_id <= 30000 and tmdb_year >= 2020
 
 
@@ -809,7 +809,7 @@ def _ml_work_matches_tmdb(ml_norm: str, ml_year: Optional[int], tmdb_movie: Mapp
         return False
     if ml_norm in tmdb_norms and _work_years_compatible(ml_year, tmdb_year, tmdb_id):
         return True
-    # Match "Star Wars: Episode IV - A New Hope (1977)" -> TMDB english_title "Star Wars" (tmdb_id=11, incl. 2027 re-release)
+    # Match MovieLens "Episode IV" titles with TMDB base title
     if " episode iv" in ml_norm:
         base = ml_norm.split(" episode iv", 1)[0].strip()
         if len(base) >= 4 and base in tmdb_norms:
@@ -1012,7 +1012,7 @@ def _get_ml_catalog_stats(movies_dict: Dict[int, Any], all_genres: List[str]) ->
     if isinstance(gm_map, dict):
         rated_items.update(int(mid) for mid in gm_map.keys())
 
-    # Only apply rated-item filtering when the model catalog genuinely overlaps movies_dict
+    # Filter rated items only when catalog overlaps movies_dict
     ml_keys = {int(k) for k in movies_dict.keys()}
     active_rated_items = rated_items & ml_keys if (rated_items & ml_keys) else ml_keys
 
@@ -1072,7 +1072,7 @@ def _get_tmdb_content_index(vn_movies: List[Dict[str, Any]], all_genres: List[st
         if vc > max_votes:
             max_votes = vc
 
-        # Build clean text representation for content-based TF-IDF similarity
+        # Text features for content-based TF-IDF similarity
         base_title, _ = _strip_year_and_article(str(m.get("title") or ""))
         en_title = str(m.get("english_title") or "")
         orig_title = str(m.get("original_title") or "")
@@ -1193,7 +1193,7 @@ def _tmdb_bayesian_quality(vote_avg: float, vote_cnt: int, release_status: str) 
     """Vote-count-aware Bayesian TMDB quality in [0, 1] without zero-vote or low-rating inflation."""
     if vote_cnt > 0 and vote_avg > 0.0:
         prior_m = 20.0
-        # Avoid pulling low-rated low-vote titles (e.g. 3.6/10 with 4 votes) up to 6.0+
+        # Cap Bayesian prior to avoid inflating low-rated, low-vote titles
         prior_c = min(5.6, vote_avg + 0.8) if vote_avg < 5.6 else 5.6
         score = ((vote_avg * vote_cnt) + (prior_c * prior_m)) / (vote_cnt + prior_m) / 10.0
         return max(0.0, min(1.0, float(score)))
@@ -1204,9 +1204,7 @@ def _tmdb_bayesian_quality(vote_avg: float, vote_cnt: int, release_status: str) 
 
 MMR_LAMBDA_DESCRIPTION = "MMR trade-off: 1.0 = original ranking, lower = more diverse top-k (0 <= lambda <= 1)"
 
-# Tier-1 personalised TMDB score when semantic embeddings are available:
-# 0.40 Sem + 0.25 cosIDF(genres) + 0.15 Lang + 0.12 QualityBayes + 0.08 Pop + b_status, where
-# Sem = min-max over the request's candidates of cos(e'_u, e'_i), e' = mean-centred embeddings.
+# Tier-1 TMDB blend weights (semantic, genre, lang, quality, pop)
 SEMANTIC_TIER1_WEIGHTS = {"semantic": 0.40, "genre": 0.25, "lang": 0.15, "quality": 0.12, "pop": 0.08}
 SEMANTIC_PROFILE_TOP_N = 50      # MovieLens-only favourites: e_u = mean e of the top-50 genre matches
 
@@ -1606,7 +1604,7 @@ def get_movies(
                     tier = 3.0
                 unified_matches.append((tier, -e["pop_score"], e["movie_id"], _tmdb_to_item(e)))
 
-        # Only run fuzzy fallback when NO exact/prefix/word/substring match exists across queried source(s)
+        # Fuzzy fallback runs only when exact/prefix/substring match fails
         if not unified_matches and q_norm and len(q_norm) >= 4:
             for e in ml_index:
                 if genre_clean and genre_clean not in e["genres_low"]:
@@ -2005,7 +2003,7 @@ def cold_start_recommend(request: ColdStartRequest):
     max_log_pop = ml_stats["max_log_pop"]
     active_rated_items: Set[int] = ml_stats["active_rated_items"]
 
-    # Build cluster-specific popularity score map from ClusterPopularityModel.cluster_ranked_items
+    # Map ClusterPopularity scores from cluster_ranked_items
     cluster_pop_norm_map: Dict[int, float] = {}
     if cluster_pop_model is not None and hasattr(cluster_pop_model, "cluster_ranked_items"):
         c_ranked = getattr(cluster_pop_model, "cluster_ranked_items", {}).get(predicted_cluster)
@@ -2035,7 +2033,7 @@ def cold_start_recommend(request: ColdStartRequest):
         target_norm = float(np.linalg.norm(target_vec))
         target_unit = (target_vec / target_norm) if target_norm > 0.0 else target_vec
 
-        # Smooth continuous genre focus weight (no step cliff between 2 vs 3 selected movies)
+        # Smooth continuous genre weight without hard step cliffs
         n_selected = max(1, len(valid_favs))
         user_top_genres = {g for g, cnt in genre_counts.items() if cnt > 0}
         focus_weights = {
@@ -2066,7 +2064,7 @@ def cold_start_recommend(request: ColdStartRequest):
             matched_genres_by_mid[mid_int] = [g for g in item_genres if g in user_top_genres]
             candidate_ids.append(mid_int)
 
-        # Compute latent collaborative similarity in MF Q-space for MF models when MovieLens favorites exist
+        # Latent cosine similarity in MF Q-space for ML favorites
         if request.model == "cluster" and valid_ml_favs:
             latent_sim_by_mid, has_latent = _compute_latent_similarities(
                 c_model, valid_ml_favs, candidate_ids, fallback_mf=global_mf
@@ -2129,7 +2127,7 @@ def cold_start_recommend(request: ColdStartRequest):
             else:  # baseline
                 combined = 0.48 * genre_sim + 0.42 * norm_quality + 0.10 * global_pop_norm
 
-            # Modest boost when a genuine association rule matches user's selected MovieLens favorites
+            # Small boost for matching MovieLens association rules
             if valid_ml_favs:
                 rule_lift = 0.0
                 for rules_list in (
@@ -2181,7 +2179,7 @@ def cold_start_recommend(request: ColdStartRequest):
         else:
             rec_ids = [row[3] for row in ranked[: request.k]]
     else:
-        # Empty / unrecognized favorite_movie_ids fallback (rank-based relevance for MMR)
+        # Rank-based relevance fallback for unrecognized favorites
         n_fetch = request.k if request.mmr_lambda >= 1.0 else _api_mmr_pool_size(request.k)
         if (
             request.model == "cluster_popularity"
@@ -2311,7 +2309,7 @@ def recommend_new_releases(
     short_roots: Set[str] = tmdb_idx.get("short_franchise_roots", set())
     connector_prefixes: Set[str] = tmdb_idx.get("connector_prefixes", set())
 
-    # Parse optional personalized signals (favorite_movie_ids or user_id liked movies)
+    # Optional personalization signals (favorites or user history)
     parsed_fav_ids: List[int] = []
     fav_raw = (favorite_movie_ids or "").strip()
     if fav_raw:
@@ -2455,7 +2453,7 @@ def recommend_new_releases(
 
     results: List[Dict[str, Any]] = []
     if not is_personalized:
-        # Cluster-browse mode: preserve now_showing > coming_soon > catalog priority
+        # Preserve now_showing > coming_soon > catalog priority
         centroid_norm = float(np.linalg.norm(centroid))
         centroid_unit = (centroid / centroid_norm) if centroid_norm > 0.0 else centroid
         scored_browse: List[tuple] = []
@@ -2551,7 +2549,7 @@ def recommend_new_releases(
         algorithm_name = "cluster_centroid_cosine_tmdb"
         reported_total_candidates = len(candidate_indices)
     else:
-        # Personalized H5 full-catalog mode (blend personal profile + cluster centroid + language + TF-IDF + quality + popularity)
+        # Personalized H5 full-catalog scoring blend
         user_vec = np.array([genre_counts[g] / total_fav_genres for g in all_genres], dtype=float)
         if cluster_id is not None:
             raw_target = 0.82 * user_vec + 0.18 * centroid
@@ -2580,7 +2578,7 @@ def recommend_new_releases(
         }
         total_focus = sum(focus_weights.values()) or 1.0
 
-        # Softened language affinity across total selected favorites (prevents mixed ML+TMDB collapse)
+        # Softened language affinity across favorites
         lang_denom = max(sum(lang_counts.values()), valid_fav_count if selected_tmdb_rows else 0)
         lang_shares = (
             {lang: min(1.0, (cnt / lang_denom) ** 0.5) for lang, cnt in lang_counts.items()}
@@ -2589,7 +2587,7 @@ def recommend_new_releases(
         )
         has_tmdb_favs = len(selected_tmdb_rows) > 0
 
-        # Precompute TF-IDF similarity vector against selected TMDB movies in one sparse matvec
+        # Sparse TF-IDF similarity against selected TMDB favorites
         text_sims: Optional[np.ndarray] = None
         if has_tmdb_favs and tfidf_matrix is not None:
             fav_sub = tfidf_matrix[selected_tmdb_rows]
@@ -2605,8 +2603,7 @@ def recommend_new_releases(
             else list(candidate_indices)
         )
 
-        # Semantic profile: Mean + Max pooling over selected TMDB movies + MovieLens genre-proxy seeds,
-        # or centroid of top-50 IDF genre matches when only MovieLens favorites are selected.
+        # Mean+Max semantic profile (or top-N genre matches for ML-only)
         sem_cos: Optional[np.ndarray] = None
         seed_emb_list: List[np.ndarray] = []
         seed_genre_list: List[np.ndarray] = []
@@ -2664,8 +2661,7 @@ def recommend_new_releases(
                 e_u_norm = float(np.linalg.norm(e_u))
                 if e_u_norm > 0.0:
                     sem_cos = emb_matrix @ (e_u / e_u_norm)
-        # Normalize semantic_score across all non-favorite TMDB items BEFORE category filtering
-        # so switching between All / Đang chiếu / Sắp chiếu keeps semantic scores calibrated consistently.
+        # Min-max normalize semantic scores before category filtering
         sem_norm: Optional[np.ndarray] = None
         sem_reason_threshold = 1.0
         if sem_cos is not None:
@@ -2713,13 +2709,13 @@ def recommend_new_releases(
             )
             pop_norm = max(0.0, min(1.0, pop_norm))
 
-            # Gentle theatrical boost in "all" mode instead of a hard status wall
+            # Gentle theatrical boost in "all" mode
             if category == "all":
                 status_boost = 0.04 if status == "now_showing" else (0.02 if status == "coming_soon" else 0.0)
             else:
                 status_boost = 0.0
 
-            # Guard against misleading "Animation -> Children's" / "Children's -> Animation" rule on family dramas or non-kids items
+            # Suppress Animation/Children's rules on non-kids items
             cand_rules = applicable_genre_rules
             if cand_rules:
                 child_w = _tmdb_genre_weight("Children's", cand_tg)
@@ -2745,7 +2741,7 @@ def recommend_new_releases(
                 else 0.0
             )
 
-            # Quality & evidence guardrail for zero-vote / very-low-vote catalog stubs and low-rated titles
+            # Penalize zero/low-vote catalog stubs and low ratings
             quality_penalty = 0.0
             if status == "catalog" and vote_cnt == 0:
                 has_overview = bool(str(m.get("overview") or "").strip())
@@ -2755,7 +2751,7 @@ def recommend_new_releases(
             if vote_cnt > 0 and vote_avg < 5.0:
                 quality_penalty += 0.18 * min(1.0, (5.0 - vote_avg) / 2.5)
 
-            # Prevent unwanted Horror leakage into pure non-Horror tastes (e.g. VN Romance or Kids)
+            # Penalize Horror leakage into non-Horror profiles
             conflict_penalty = 0.0
             if "Horror" not in user_selected_genres and "Horror" in ml_gset:
                 conflict_penalty += 0.10 if (user_selected_genres & {"Thriller", "Mystery"}) else 0.24
@@ -2861,7 +2857,7 @@ def recommend_new_releases(
                 dtype=float,
             )
             seed_score_mat = 0.55 * seed_sem_mat + 0.30 * seed_genre_mat + 0.15 * same_lang_mat
-            # Protect distinctive genres, Vietnamese identity, and live-action Sci-Fi/Action per seed branch
+            # Preserve distinct genre, Vietnamese, and live-action branches
             has_horror_vec = np.array(["Horror" in ml_genre_sets[r] for r in active_cands], dtype=bool)
             has_anim_vec = np.array(["Animation" in ml_genre_sets[r] for r in active_cands], dtype=bool)
             is_vn_vec = np.array([bool(vn_movies[r].get("is_vietnamese", False)) for r in active_cands], dtype=bool)

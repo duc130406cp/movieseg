@@ -42,7 +42,7 @@ def _is_sequel_number(token: str) -> bool:
     return token.isdigit() or bool(_ROMAN_RE.match(token))
 
 
-# ----------------------------------------------------------------------------- series
+# series
 def _strip_title_prefix(title: str) -> str:
     s = unicodedata.normalize("NFC", str(title or "")).strip()
     s = _YEAR_RE.sub("", s).strip().lower()
@@ -173,7 +173,7 @@ def count_same_series(ids: Sequence[Hashable], titles: Mapping[Hashable, str]) -
     return int(series_matrix(keys).any(axis=1).sum())
 
 
-# ----------------------------------------------------------------------------- similarity
+# similarity
 def unit_rows(x) -> np.ndarray:
     x = np.asarray(x, dtype=float)
     norms = np.linalg.norm(x, axis=1, keepdims=True)
@@ -244,7 +244,7 @@ def intra_list_diversity(ids: Sequence[Hashable], sim: SimInput) -> float:
     return float(np.mean(1.0 - matrix[iu]))
 
 
-# ----------------------------------------------------------------------------- MMR
+# MMR
 def candidate_pool_size(k: int, min_candidates: int = MIN_CANDIDATES) -> int:
     return max(int(min_candidates), 3 * int(k))
 

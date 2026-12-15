@@ -1,4 +1,2 @@
-# Chỉ cần khi tạo lại embedding TMDB (python -m src.build_embeddings).
-# API và demo KHÔNG cần các gói này: chúng chỉ đọc models/artifacts/vn_embeddings.npy bằng NumPy.
-# sentence-transformers kéo theo transformers, tokenizers, safetensors và torch (nếu máy chưa có torch).
+# Optional: rebuild TMDB embeddings (python -m src.build_embeddings)
 sentence-transformers==5.7.0

@@ -1,29 +1,28 @@
-# Core data processing & scientific computing
+# Core
 numpy>=1.24.0
 pandas>=2.0.0
 pyarrow>=12.0.0
 scipy>=1.10.0
 numba>=0.61
 
-
-# Machine learning & association rules
+# ML
 scikit-learn>=1.3.0
 mlxtend>=0.22.0
 
-# Neural collaborative filtering (CUDA when available, otherwise CPU)
+# NCF
 torch>=2.2.0
 
-# Visualization & export
+# Plotting
 matplotlib>=3.7.0
 seaborn>=0.12.0
 joblib>=1.3.0
 
-# API serving
+# API
 fastapi>=0.100.0
 uvicorn>=0.23.0
 pydantic>=2.0.0
 
-# Testing & utilities
+# Utils
 pytest>=7.4.0
 requests>=2.31.0
 tqdm>=4.65.0

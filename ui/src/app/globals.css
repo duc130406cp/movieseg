@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Self-hosted Inter & JetBrains Mono (Latin + Vietnamese) for 100% offline demo builds */
+/* Self-hosted Inter & JetBrains Mono */
 @font-face {
   font-family: "Inter";
   font-style: normal;
