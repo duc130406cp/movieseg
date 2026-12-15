@@ -1183,3 +1183,84 @@ def test_mmr_boundary_zero_nan_inf_empty_and_duplicate_favorites():
     dup_a = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 2], "k": 5, "mmr_lambda": 0.55}).json()
     dup_b = client.post("/recommend/cold-start", json={"favorite_movie_ids": [1, 1, 2, 2], "k": 5, "mmr_lambda": 0.55}).json()
     assert [r["movie_id"] for r in dup_a["recommendations"]] == [r["movie_id"] for r in dup_b["recommendations"]]
+
+
+def test_mmr_browse_preserves_release_status_priority_across_tiers():
+    prev_vn = api.main.artifacts.get("vn_movies")
+    prev_vn_dict = api.main.artifacts.get("vn_movies_dict")
+    sample = []
+    for i in range(4):
+        sample.append({
+            "movie_id": 1_002_000 + i,
+            "tmdb_id": 2000 + i,
+            "title": f"Thám Tử Lừng Danh Conan: Tập {i + 1} (2026)",
+            "original_title": f"Conan {i + 1}",
+            "genres": ["Action"],
+            "tmdb_genres": ["Action"],
+            "release_date": "2026-11-20",
+            "release_status": "now_showing",
+            "is_vietnamese": False,
+            "original_language": "ja",
+            "overview": "Conan detective action mystery case",
+            "vote_average": 7.5 - 0.2 * i,
+            "vote_count": 500,
+            "popularity": 80.0 - i,
+            "source": "tmdb",
+        })
+    for i, genre in enumerate(["Comedy", "Drama"]):
+        sample.append({
+            "movie_id": 1_002_100 + i,
+            "tmdb_id": 2100 + i,
+            "title": f"Sắp Chiếu Khác {i + 1} (2026)",
+            "original_title": f"Upcoming Distinct {i + 1}",
+            "genres": [genre],
+            "tmdb_genres": [genre],
+            "release_date": "2026-12-25",
+            "release_status": "coming_soon",
+            "is_vietnamese": False,
+            "original_language": "en",
+            "overview": f"distinct upcoming story {i + 1}",
+            "vote_average": 8.0,
+            "vote_count": 600,
+            "popularity": 70.0 - i,
+            "source": "tmdb",
+        })
+    for i, genre in enumerate(["Sci-Fi", "Horror", "Romance", "Documentary"]):
+        sample.append({
+            "movie_id": 1_002_200 + i,
+            "tmdb_id": 2200 + i,
+            "title": f"Catalog Khác {i + 1} (2024)",
+            "original_title": f"Catalog Distinct {i + 1}",
+            "genres": [genre],
+            "tmdb_genres": [genre],
+            "release_date": "2024-05-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "original_language": "en",
+            "overview": f"distinct catalog story {i + 1}",
+            "vote_average": 8.5,
+            "vote_count": 2000,
+            "popularity": 60.0 - i,
+            "source": "tmdb",
+        })
+    try:
+        api.main.artifacts["vn_movies"] = sample
+        api.main.artifacts["vn_movies_dict"] = {m["movie_id"]: m for m in sample}
+
+        base_res = client.get("/recommend/new-releases?category=all&k=8")
+        assert base_res.status_code == 200
+        explicit_res = client.get("/recommend/new-releases?category=all&k=8&mmr_lambda=1.0")
+        assert explicit_res.status_code == 200
+        assert base_res.json() == explicit_res.json()
+
+        for lam in (1.0, 0.75, 0.55, 0.0):
+            res = client.get(f"/recommend/new-releases?category=all&k=8&mmr_lambda={lam}")
+            assert res.status_code == 200
+            recs = res.json()["recommendations"]
+            assert len(recs) == 8
+            assert len({r["tmdb_id"] for r in recs}) == 8
+            priorities = [api.main.RELEASE_STATUS_PRIORITY[r["release_status"]] for r in recs]
+            assert priorities == [0, 0, 0, 0, 1, 1, 2, 2]
+    finally:
+        api.main.artifacts["vn_movies"] = prev_vn
+        api.main.artifacts["vn_movies_dict"] = prev_vn_dict
