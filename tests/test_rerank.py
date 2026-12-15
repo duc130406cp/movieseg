@@ -10,6 +10,7 @@ from src.rerank import (
     intra_list_diversity,
     mmr_rerank,
     normalize_relevance,
+    series_connector_prefixes,
     series_key,
     series_matrix,
 )
@@ -137,17 +138,38 @@ def test_blend_similarity_rules():
 
 
 def test_series_key_vietnamese_and_english_connectors():
+    # Standalone >=3-word comma-free prefixes split without needing catalog confirmation
+    assert series_key("Sinh Vật Huyền Bí và Nơi Tìm Ra Chúng (2016)") == "sinh vật huyền bí"
+    assert series_key("Winnie the Pooh and the Blustery Day (1968)") == "winnie the pooh"
+
+    # Without catalog confirmation, a 2-word connector prefix is not split blindly
     hp_titles = [
         "Harry Potter và Hòn Đá Phù Thủy (2001)",
         "Harry Potter và Tù Nhân Azkaban (2022)",
         "Harry Potter và Bảo Bối Tử Thần: Phần 1 (2010)",
         "Harry Potter and the Philosopher's Stone (2001)",
     ]
-    assert {series_key(t) for t in hp_titles} == {"harry potter"}
-    assert series_key("Indiana Jones and the Last Crusade (1989)") == "indiana jones"
-    assert series_key("Indiana Jones and the Temple of Doom (1984)") == "indiana jones"
-    # Generic short 2-word Vietnamese noun ("người đẹp", len 9 < 10) must not collapse unrelated films
-    assert series_key("Người Đẹp và Quái Vật (2017)") != series_key("Người Đẹp và Thủy Quái (2018)")
+    assert series_key(hp_titles[0]) == "harry potter và hòn đá phù thủy"
+
+    # With >=2 distinct movies in catalog, confirmed 2-word prefixes split cleanly
+    ij_titles = [
+        "Indiana Jones and the Last Crusade (1989)",
+        "Indiana Jones and the Temple of Doom (1984)",
+    ]
+    known = series_connector_prefixes(hp_titles + ij_titles)
+    assert {"harry potter", "indiana jones"} <= known
+    assert {series_key(t, known_prefixes=known) for t in hp_titles} == {"harry potter"}
+    assert {series_key(t, known_prefixes=known) for t in ij_titles} == {"indiana jones"}
+    assert count_same_series(range(len(hp_titles)), dict(enumerate(hp_titles))) == 4
+
+    # Generic short 2-word Vietnamese noun ("người đẹp", len 9 < 10) must not collapse even with 3 titles
+    nguoi_dep = [
+        "Người Đẹp và Quái Vật (2017)",
+        "Người Đẹp và Thủy Quái (2018)",
+        "Người Đẹp Và Quái Lạ (2026)",
+    ]
+    assert "người đẹp" not in series_connector_prefixes(nguoi_dep)
+    assert count_same_series([1, 2, 3], {1: nguoi_dep[0], 2: nguoi_dep[1], 3: nguoi_dep[2]}) == 0
 
 
 def test_series_matrix_multi_key_matches_original_title():
@@ -260,3 +282,55 @@ def test_mmr_seed_coverage_bonus_diversifies_multi_taste():
     )
     assert not any(x.startswith("g1_") for x in out_no_cov)
     assert any(x.startswith("g1_") for x in out_with_cov)
+
+
+def test_series_key_avoids_overbroad_generic_and_comma_prefixes():
+    # "The Princess and the Frog" must not collapse to "the princess" even alongside another movie
+    assert series_key("The Princess and the Frog (2009)") == "the princess and the frog"
+    assert series_key("The Princess and the Frog (2009)") != series_key("The Princess (2022)")
+    princess_catalog = [
+        "The Princess and the Frog (2009)",
+        "The Princess (2022)",
+        "The Princess and the Pea (2002)",
+    ]
+    known_princess = series_connector_prefixes(princess_catalog)
+    assert "the princess" not in known_princess
+    assert not series_matrix([series_key(t, known_prefixes=known_princess) for t in princess_catalog]).any()
+    assert count_same_series(range(len(princess_catalog)), dict(enumerate(princess_catalog))) == 0
+
+    # Short 2-word Vietnamese prefix "thiếu niên" (len 10) must not split when seen only once
+    thieu_nien_catalog = [
+        "Thiếu Niên và Chim Diệc (2023)",
+        "Thiếu Niên (2020)",
+        "Thiếu Niên Bạch Mã Túy Xuân Phong",
+    ]
+    known_tn = series_connector_prefixes(thieu_nien_catalog)
+    assert "thiếu niên" not in known_tn
+    assert series_key(thieu_nien_catalog[0], known_prefixes=known_tn) == "thiếu niên và chim diệc"
+    assert count_same_series(range(len(thieu_nien_catalog)), dict(enumerate(thieu_nien_catalog))) == 0
+
+    # Comma enumerations (3+ words before "and the" / "và") must never be truncated
+    assert series_key("Good, The Bad and The Ugly, The (1966)") == "good, the bad and the ugly"
+    assert series_key("The Good, the Bad and the Ugly (1966)") == "the good, the bad and the ugly"
+    assert series_key("Mục Sư, Thầy Đồng Và Con Quỷ Âm Trì (2025)") == "mục sư, thầy đồng và con quỷ âm trì"
+    western_catalog = [
+        "Good, The Bad and The Ugly, The (1966)",
+        "Good (2008)",
+        "The Bad (2015)",
+    ]
+    assert count_same_series(range(len(western_catalog)), dict(enumerate(western_catalog))) == 0
+
+
+def test_series_connector_prefixes_requires_two_distinct_movies():
+    # Base series key confirmed by >=2 distinct movies enables connector cut for related title
+    deadpool = ["Deadpool (2016)", "Deadpool 2 (2018)", "Deadpool và Wolverine (2024)"]
+    known_dp = series_connector_prefixes(deadpool)
+    assert "deadpool" in known_dp
+    assert {series_key(t, known_prefixes=known_dp) for t in deadpool} == {"deadpool"}
+    assert count_same_series([1, 2, 3], {1: deadpool[0], 2: deadpool[1], 3: deadpool[2]}) == 3
+
+    # Multiple title fields belonging to ONE movie must only count once
+    single_princess = [("Công Chúa và Chàng Ếch (2010)", "The Princess and the Frog", "The Princess and the Frog")]
+    single_hp = [("Harry Potter và Hòn Đá Phù Thủy (2001)", "Harry Potter and the Philosopher's Stone", "Harry Potter and the Philosopher's Stone")]
+    assert "the princess" not in series_connector_prefixes(single_princess)
+    assert "harry potter" not in series_connector_prefixes(single_hp)
