@@ -68,3 +68,6 @@ references/
 htmlcov/
 *.tmp
 *.bak
+
+# Template docs from another project
+docs/gen dm/
