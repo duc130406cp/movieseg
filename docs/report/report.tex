@@ -324,7 +324,7 @@ Support cho biết luật phổ biến tới đâu, confidence là xác suất c
 
 \subsection{Thuật toán FP-Growth}
 \vspace{0.5cm}
-Apriori~\cite{agrawal} sinh tập ứng viên theo từng mức độ dài và quét lại dữ liệu ở mỗi mức, nên tốn nhiều bộ nhớ khi số mục lớn. FP-Growth~\cite{han} nén toàn bộ giao dịch vào một cây tiền tố (FP-tree) sau hai lần quét, rồi khai phá tập phổ biến bằng cách đệ quy trên các cây điều kiện, không cần sinh tập ứng viên. Với giỏ khoảng 3.500 phim và phải khai phá lặp lại trên từng cụm, đây là lý do dự án chọn FP-Growth (thư viện \code{mlxtend}~\cite{mlxtend}).
+Apriori~\cite{apriori} sinh tập ứng viên theo từng mức độ dài và quét lại dữ liệu ở mỗi mức, nên tốn nhiều bộ nhớ khi số mục lớn. FP-Growth~\cite{han} nén toàn bộ giao dịch vào một cây tiền tố (FP-tree) sau hai lần quét, rồi khai phá tập phổ biến bằng cách đệ quy trên các cây điều kiện, không cần sinh tập ứng viên. Với giỏ khoảng 3.500 phim và phải khai phá lặp lại trên từng cụm, đây là lý do dự án chọn FP-Growth (thư viện \code{mlxtend}~\cite{mlxtend}).
 
 \section{Mô hình gợi ý}
 \label{sec:theory-models}
@@ -379,7 +379,9 @@ tương tự cho $b_i$. Hai biến thể dùng cụm của dự án đều xuấ
 
 \subsection{Neural Collaborative Filtering}
 \vspace{0.5cm}
-NCF~\cite{ncf} thay tích vô hướng $p_u^\top q_i$ bằng một mạng nơ-ron: hai vector embedding của người dùng và phim được nối lại rồi đưa qua các tầng MLP để dự đoán điểm, nhờ đó mô hình học được tương tác phi tuyến giữa người dùng và phim. Dự án cài đặt NCF bằng PyTorch~\cite{pytorch}.
+NCF~\cite{ncf} thay tích vô hướng $p_u^\top q_i$ bằng một mạng nơ-ron để học tương tác phi tuyến giữa người dùng và phim. Bài báo gốc đề xuất kiến trúc NeuMF, kết hợp hai nhánh GMF (tích từng phần tử của hai embedding) và MLP, huấn luyện bằng hàm mất mát cross-entropy trên phản hồi ngầm (người dùng có tương tác với phim hay không).
+
+Dự án dùng một biến thể đơn giản hơn, phù hợp với dữ liệu điểm tường minh: chỉ giữ nhánh MLP, nối embedding 32 chiều của người dùng và phim rồi đưa qua hai tầng ẩn 128 và 64 nơ-ron (ReLU, dropout 0,2) để dự đoán trực tiếp điểm $\hat r_{ui}$, huấn luyện bằng sai số bình phương trung bình (MSE). Mô hình được cài đặt bằng PyTorch~\cite{pytorch}. Vì không có nhánh GMF và không tối ưu trực tiếp cho xếp hạng, biến thể này không đại diện cho toàn bộ họ mô hình NCF; điểm này được nhắc lại trong phần hạn chế.
 
 \subsection{Đa dạng hóa bằng MMR}
 \vspace{0.5cm}
@@ -416,7 +418,7 @@ NDCG~\cite{jarvelin} thưởng nhiều hơn cho phim liên quan đứng ở đ�
 \vspace{0.5cm}
 \begin{itemize}
     \item \textbf{Coverage:} tỷ lệ phim trong danh mục xuất hiện trong ít nhất một danh sách gợi ý.
-    \item \textbf{Diversity:} khoảng cách Jaccard trung bình giữa tập thể loại $G_i$, $G_j$ của mọi cặp phim trong cùng một danh sách, $1 - |G_i \cap G_j| / |G_i \cup G_j|$.
+    \item \textbf{Diversity} (intra-list diversity, ILD): khoảng cách Jaccard trung bình giữa tập thể loại $G_i$, $G_j$ của mọi cặp phim trong cùng một danh sách, $1 - |G_i \cap G_j| / |G_i \cup G_j|$.
     \item \textbf{Novelty:} trung bình $-\log_2 \frac{n_i}{|U|}$ trên các phim được gợi ý, với $n_i$ là số người dùng đã chấm phim $i$ trên tập train. Phim càng ít người biết thì novelty càng cao.
 \end{itemize}
 
@@ -564,6 +566,7 @@ Trước khi phân cụm, nhóm đo chỉ số Hopkins~\cite{hopkins} (Mục~\re
         \textbf{5} & \textbf{0,191} & \textbf{1,420} & \textbf{1.299,4} & \textbf{1,7\%} & \textbf{0,755} \\
         6 & 0,169 & 1,537 & 1.209,7 & 1,7\% & 0,812 \\
         7 & 0,173 & 1,457 & 1.160,7 & 1,7\% & 0,991 \\
+        8 & 0,172 & 1,476 & 1.096,1 & 1,6\% & 0,982 \\
         \bottomrule
     \end{tabular}
 \end{table}
@@ -637,7 +640,7 @@ Mỗi người dùng được xem là một giỏ hàng, gồm các phim họ ch
     \end{tabular}
 \end{table}
 
-Trên giỏ 3.482 phim, Apriori~\cite{agrawal} chạy nhanh hơn ở \code{max\_len = 2} (4,61 giây so với 22,07 giây) nhưng tốn 1.244,57 MB RAM, gấp khoảng 13,3 lần mức 93,56 MB của FP-Growth. Vì phải khai phá lặp lại cho từng cụm, nhóm chọn FP-Growth để bộ nhớ ổn định.
+Trên giỏ 3.482 phim, Apriori~\cite{apriori} chạy nhanh hơn ở \code{max\_len = 2} (4,61 giây so với 22,07 giây) nhưng tốn 1.244,57 MB RAM, gấp khoảng 13,3 lần mức 93,56 MB của FP-Growth. Vì phải khai phá lặp lại cho từng cụm, nhóm chọn FP-Growth để bộ nhớ ổn định.
 
 \section{Luật toàn cục và luật theo cụm}
 \label{sec:rules-results}
@@ -714,7 +717,7 @@ Dự án so sánh tám mô hình, chia thành ba nhóm (Bảng~\ref{tab:models})
         MostPop & Xếp phim theo số người dùng thích (điểm $\geq 4$) trên tập train. \\
         Item-CF~\cite{sarwar} & Lọc cộng tác theo phim, độ tương đồng cosine giữa các phim. \\
         Global MF~\cite{koren} & Matrix Factorization học bằng SGD trên toàn bộ người dùng. \\
-        NCF~\cite{ncf} & Neural Collaborative Filtering (PyTorch~\cite{pytorch}), embedding 32 chiều, MLP 128--64. \\
+        NCF~\cite{ncf} & Biến thể NCF chỉ có nhánh MLP (PyTorch~\cite{pytorch}), embedding 32 chiều, MLP 128--64, học bằng MSE trên điểm. \\
         \midrule
         \multicolumn{2}{l}{\emph{Dùng cụm}} \\
         Cluster-Aware MF & Huấn luyện một MF riêng cho mỗi cụm, dừng sớm theo validation của cụm. \\
@@ -1076,7 +1079,7 @@ Kết quả cũng cho thấy giới hạn của đánh giá offline. Trên Movie
     \item \textbf{Cụm Horror nhỏ:} 104 người dùng; nhiều luật của cụm này chỉ dựa trên vài người và cần lọc theo số người ủng hộ.
     \item \textbf{Đánh giá offline:} kết quả dựa trên MovieLens 1M (dữ liệu năm 2000), chưa có thử nghiệm với người dùng thật.
     \item \textbf{Phim mới mô phỏng:} thí nghiệm H4 giả lập phim mới bằng phim năm 2000; khối TMDB chưa có dữ liệu tương tác để đánh giá định lượng.
-    \item \textbf{NCF chưa tinh chỉnh kỹ:} NCF dùng một cấu hình cố định và kém Global MF; kết quả này chưa đủ để kết luận về mô hình nơ-ron nói chung.
+    \item \textbf{NCF chưa tinh chỉnh kỹ:} dự án dùng biến thể NCF chỉ có nhánh MLP, học bằng MSE với một cấu hình cố định, và mô hình này kém Global MF; kết quả chưa đủ để kết luận về NeuMF đầy đủ hay mô hình nơ-ron nói chung.
 \end{itemize}
 
 \section{Hướng phát triển}
@@ -1111,6 +1114,7 @@ Kết quả cũng cho thấy giới hạn của đánh giá offline. Trên Movie
     \bibitem{davies} D. L. Davies and D. W. Bouldin, \textit{A Cluster Separation Measure}, IEEE Transactions on Pattern Analysis and Machine Intelligence, 1(2):224--227, 1979.
     \bibitem{hubert} L. Hubert and P. Arabie, \textit{Comparing Partitions}, Journal of Classification, 2(1):193--218, 1985.
     \bibitem{agrawal} R. Agrawal, T. Imieliński and A. Swami, \textit{Mining Association Rules between Sets of Items in Large Databases}, Proceedings of ACM SIGMOD, 1993.
+    \bibitem{apriori} R. Agrawal and R. Srikant, \textit{Fast Algorithms for Mining Association Rules in Large Databases}, Proceedings of the 20th International Conference on Very Large Data Bases (VLDB), 487--499, 1994.
     \bibitem{han} J. Han, J. Pei and Y. Yin, \textit{Mining Frequent Patterns without Candidate Generation}, Proceedings of ACM SIGMOD, 2000.
     \bibitem{sarwar} B. Sarwar, G. Karypis, J. Konstan and J. Riedl, \textit{Item-Based Collaborative Filtering Recommendation Algorithms}, Proceedings of WWW, 2001.
     \bibitem{koren} Y. Koren, R. Bell and C. Volinsky, \textit{Matrix Factorization Techniques for Recommender Systems}, IEEE Computer, 42(8):30--37, 2009.
