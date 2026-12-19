@@ -449,6 +449,23 @@ def test_short_franchise_root_and_cross_catalog_dedup(swap_artifacts):
             "overview": "Third Dune movie.",
         },
         {
+            "movie_id": 2170609,
+            "tmdb_id": 1170609,
+            "title": "Dune: Hành Tinh Cát - Phần Bốn (2027)",
+            "original_title": "Dune: Part Four",
+            "english_title": "Dune: Part Four",
+            "genres": ["Adventure", "Sci-Fi"],
+            "tmdb_genres": ["Adventure", "Science Fiction"],
+            "original_language": "en",
+            "release_date": "2027-12-01",
+            "release_status": "catalog",
+            "is_vietnamese": False,
+            "vote_average": 7.2,
+            "vote_count": 100,
+            "popularity": 68.0,
+            "overview": "Fourth Dune movie.",
+        },
+        {
             "movie_id": 1000011,
             "tmdb_id": 11,
             "title": "Chiến Tranh Giữa Các Vì Sao: Phần IV - Niềm Hy Vọng Mới (2027)",
@@ -488,19 +505,21 @@ def test_short_franchise_root_and_cross_catalog_dedup(swap_artifacts):
     assert "dune" in api.main._tmdb_series_key_pair(movies[0], short_roots=roots)
     assert "dune" in api.main._tmdb_series_key_pair(movies[1], short_roots=roots)
     assert "dune" in api.main._tmdb_series_key_pair(movies[2], short_roots=roots)
+    assert "dune" in api.main._tmdb_series_key_pair(movies[3], short_roots=roots)
 
-    assert api.main._ml_work_matches_tmdb("star wars episode iv a new hope", 1977, movies[3])
-    assert not api.main._ml_work_matches_tmdb("star wars episode v the empire strikes back", 1980, movies[3])
+    assert api.main._ml_work_matches_tmdb("star wars episode iv a new hope", 1977, movies[4])
+    assert not api.main._ml_work_matches_tmdb("star wars episode v the empire strikes back", 1980, movies[4])
 
     emb = np.tile(np.eye(1, 16, dtype=np.float32), (len(movies), 1))
     loaded = {"unit": emb, "row": {m["movie_id"]: i for i, m in enumerate(movies)}, "model": "fake", "dim": 16}
     swap_artifacts(vn_movies=movies, vn_movies_dict={m["movie_id"]: m for m in movies}, tmdb_embeddings=loaded)
 
-    res = client.get("/recommend/new-releases?k=2&favorite_movie_ids=1438631&mmr_lambda=0.75")
+    # Relaxed cap: favorite's series can return up to 2 sequels (not pre-penalized down to 1), still blocking the 3rd
+    res = client.get("/recommend/new-releases?k=3&favorite_movie_ids=1438631&mmr_lambda=0.75")
     assert res.status_code == 200
     rec_ids = [r["movie_id"] for r in res.json()["recommendations"]]
-    dune_count = sum(1 for rid in rec_ids if rid in {1693134, 2170608})
-    assert dune_count <= 1
+    dune_count = sum(1 for rid in rec_ids if rid in {1693134, 2170608, 2170609})
+    assert dune_count == 2
 
 
 def test_strict_kids_guard_and_total_candidates():

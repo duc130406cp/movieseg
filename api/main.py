@@ -1364,14 +1364,6 @@ def _model_relevance(rec_model: Any, user_id: int, mids: List[int]) -> Optional[
     return [float(scores[item_map[mid]]) for mid in mids]
 
 
-def _item_matches_series_keys(item: Any, fav_keys: Set[str]) -> bool:
-    if isinstance(item, str):
-        return item in fav_keys
-    if isinstance(item, (tuple, list, set, frozenset)):
-        return any(isinstance(k, str) and k in fav_keys for k in item)
-    return False
-
-
 API_MMR_MIN_POOL = 150
 
 
@@ -1387,7 +1379,6 @@ def _mmr_select(
     relevance: Optional[List[float]],
     sim_fn,
     series_fn=None,
-    fav_series_keys: Optional[Set[str]] = None,
     seed_groups: Optional[List[int]] = None,
     seed_coverage_bonus: float = 0.14,
 ) -> List[Any]:
@@ -1404,14 +1395,9 @@ def _mmr_select(
         rel = list(relevance[:pool_size]) if relevance is not None else None
     same_series = None
     max_per_series = None
-    initial_series_mask = None
     if series_fn is not None and lam <= SERIES_CAP_MAX_LAMBDA:
         same_series = lambda idx: series_matrix(series_fn([pool[i] for i in idx]))
         max_per_series = DEFAULT_MAX_PER_SERIES
-        if fav_series_keys:
-            initial_series_mask = lambda idx: [
-                _item_matches_series_keys(item, fav_series_keys) for item in series_fn([pool[i] for i in idx])
-            ]
     picked = mmr_rerank(
         list(range(len(pool))),
         rel,
@@ -1421,7 +1407,6 @@ def _mmr_select(
         pool_size=pool_size,
         same_series=same_series,
         max_per_series=max_per_series,
-        initial_series_mask=initial_series_mask,
         seed_groups=seed_groups,
         seed_coverage_bonus=seed_coverage_bonus,
     )
@@ -1858,7 +1843,6 @@ def get_recommendations(
         raw_ids = [int(x) for x in rec_model.recommend(user_id=user_id, k=n_fetch + len(watched_ids))]
         rec_ids = [x for x in raw_ids if x not in watched_ids][:n_fetch]
     if mmr_lambda < 1.0:
-        liked_series_keys = {sk for sk in _ml_series_keys(liked_ids) if sk}
         rec_ids = _mmr_select(
             rec_ids,
             k,
@@ -1866,7 +1850,6 @@ def get_recommendations(
             _model_relevance(rec_model, user_id, rec_ids),
             _ml_mmr_similarity,
             series_fn=_ml_series_keys,
-            fav_series_keys=liked_series_keys,
         )
 
     movies_dict = artifacts.get("movies_dict", {})
@@ -1916,16 +1899,11 @@ def cold_start_recommend(request: ColdStartRequest):
     if not cluster_model or not cluster_mf or not all_genres:
         raise HTTPException(status_code=503, detail="Required artifacts not loaded")
 
-    vn_movies_list = artifacts.get("vn_movies", [])
-    tmdb_idx_cs = _get_tmdb_content_index(vn_movies_list, all_genres) if vn_movies_list else None
-    short_roots = tmdb_idx_cs["short_franchise_roots"] if tmdb_idx_cs else set()
-    connector_prefixes = tmdb_idx_cs["connector_prefixes"] if tmdb_idx_cs else set()
     ml_work_idx = _get_ml_work_index(movies_dict) if movies_dict else None
     genre_counts: Dict[str, float] = {g: 0.0 for g in all_genres}
     valid_favs: Set[int] = set()
     valid_ml_favs: Set[int] = set()
     selected_tmdb_favs: List[Mapping[str, Any]] = []
-    fav_series_keys: Set[str] = set()
     fav_kids_flags: List[bool] = []
     unique_fav_ids = list(dict.fromkeys(int(mid) for mid in request.favorite_movie_ids))
     invalid_ids = [
@@ -1941,9 +1919,6 @@ def cold_start_recommend(request: ColdStartRequest):
         if mid in movies_dict:
             valid_favs.add(mid)
             valid_ml_favs.add(mid)
-            sk = _ml_series_keys([mid])[0]
-            if sk:
-                fav_series_keys.add(sk)
             ml_g = _genres_to_list(movies_dict[mid].get("genres", ""))
             fav_kids_flags.append(_is_ml_kids_movie(ml_g))
             for g in ml_g:
@@ -1953,9 +1928,6 @@ def cold_start_recommend(request: ColdStartRequest):
             valid_favs.add(mid)
             m_fav = vn_movies_dict[mid]
             selected_tmdb_favs.append(m_fav)
-            for sk in _tmdb_series_key_pair(m_fav, short_roots=short_roots, connector_prefixes=connector_prefixes):
-                if sk:
-                    fav_series_keys.add(sk)
             tg_list = m_fav.get("tmdb_genres") or []
             ml_g = _genres_to_list(m_fav.get("genres", []))
             fav_kids_flags.append(_is_tmdb_kids_movie(ml_g, tg_list))
@@ -2174,7 +2146,6 @@ def cold_start_recommend(request: ColdStartRequest):
                 [round(row[0], 6) for row in pool],
                 _ml_mmr_similarity,
                 series_fn=_ml_series_keys,
-                fav_series_keys=fav_series_keys,
             )
         else:
             rec_ids = [row[3] for row in ranked[: request.k]]
@@ -2207,7 +2178,6 @@ def cold_start_recommend(request: ColdStartRequest):
                 None,
                 _ml_mmr_similarity,
                 series_fn=_ml_series_keys,
-                fav_series_keys=fav_series_keys,
             )
 
     posters = artifacts.get("movie_posters", {})
@@ -2363,7 +2333,6 @@ def recommend_new_releases(
     selected_tmdb_ids: Set[int] = set()
     selected_tmdb_rows: List[int] = []
     selected_tmdb_genres: Set[str] = set()
-    selected_series_keys: Set[str] = set()
     selected_ml_works: List[Tuple[str, Optional[int]]] = []
     fav_kids_flags: List[bool] = []
     lang_counts: Dict[str, int] = {}
@@ -2375,9 +2344,6 @@ def recommend_new_releases(
             valid_fav_count += 1
             selected_ml_mids.append(mid)
             ml_title = str(movies_dict[mid].get("title", ""))
-            sk = _ml_series_keys([mid])[0]
-            if sk:
-                selected_series_keys.add(sk)
             ml_norm, ml_yr = (
                 ml_work_idx["mid_to_work"].get(mid, _normalize_work_info(ml_title))
                 if ml_work_idx is not None
@@ -2396,9 +2362,6 @@ def recommend_new_releases(
             selected_tmdb_mids.add(mid)
             if m_fav.get("tmdb_id") is not None:
                 selected_tmdb_ids.add(int(m_fav["tmdb_id"]))
-            for sk in _tmdb_series_key_pair(m_fav, short_roots=short_roots, connector_prefixes=connector_prefixes):
-                if sk:
-                    selected_series_keys.add(sk)
             row_i = mid_to_row.get(mid)
             if row_i is not None:
                 selected_tmdb_rows.append(row_i)
@@ -2914,7 +2877,6 @@ def recommend_new_releases(
                 _tmdb_series_key_pair(r[8], short_roots=short_roots, connector_prefixes=connector_prefixes)
                 for r in rows
             ],
-            fav_series_keys=selected_series_keys,
             seed_groups=seed_groups_for_pool,
             seed_coverage_bonus=1.10,
         )
