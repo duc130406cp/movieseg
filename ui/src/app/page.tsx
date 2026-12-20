@@ -259,6 +259,11 @@ function formatReasonText(rawReason?: string): string {
     .replace(/\(\s*lift\s+([\d.]+)\s*\)/gi, "· Lift $1×");
 }
 
+// New-user "cluster" mode is a hybrid scorer, not the Cluster-Aware MF model.
+const COLD_START_DISPLAY_NAMES: Record<string, string> = {
+  cluster: "Kết hợp theo cụm",
+};
+
 const MODEL_DISPLAY_NAMES: Record<string, string> = {
   cluster: "Cluster-Aware MF",
   cluster_aware_mf: "Cluster-Aware MF",
@@ -2152,7 +2157,7 @@ export default function Home() {
                       onChange={(e) => setColdStartModel(e.target.value)}
                       className={inputClass}
                     >
-                      <option value="cluster">Cluster-Aware MF</option>
+                      <option value="cluster">Kết hợp theo cụm</option>
                       <option value="cluster_popularity">ClusterPop</option>
                       <option value="mf">Global MF</option>
                       <option value="most_popular">MostPop</option>
@@ -2321,7 +2326,9 @@ export default function Home() {
                         </span>
                       </div>
                       <span className="font-mono text-[12px] text-[var(--text-muted)] shrink-0">
-                        {MODEL_DISPLAY_NAMES[coldStartResult.model || coldStartModel] || coldStartModel} ·{" "}
+                        {COLD_START_DISPLAY_NAMES[coldStartResult.model || coldStartModel] ||
+                          MODEL_DISPLAY_NAMES[coldStartResult.model || coldStartModel] ||
+                          coldStartModel} ·{" "}
                         {coldStartResult.recommendations.length} phim
                       </span>
                     </div>

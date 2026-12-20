@@ -30,10 +30,10 @@ Mở `http://localhost:3000`, kiểm tra chấm xanh **Online** ở góc phải 
 
 ### 5. Tab 4 — TC2: Kids Guard (`Toy Story`) & Đa gu (`Your Name + Get Out + Mai + Mad Max`) (~25s)
 - **Thao tác:**
-  - *Kids:* Bấm **Xóa tất cả**, chọn **Toy Story (1995)**, lọc **Sắp chiếu** bên TMDB → còn đúng `2/2` phim an toàn, ẩn *Xem thêm*; MovieLens trả toàn phim `Children's`.
+  - *Kids:* Bấm **Xóa tất cả**, chọn **Toy Story (1995)**, lọc **Sắp chiếu** bên TMDB → còn `2/2` phim gia đình qua bộ lọc, ẩn *Xem thêm*; MovieLens trả toàn phim `Children's`.
   - *Đa gu:* Chọn **Tên Cậu Là Gì? + `Get Out` + `Mai (2024)` + `Mad Max`**, thử **Cân bằng (`0.75`)** rồi **Tắt MMR (`1.0`)**.
-- **Nói:** *"Kids Guard lọc sạch phim kinh dị và 18+. Với 4 gu đối nghịch, Mean+Max pooling + MMR chia slot giữ đủ phim Việt, Anime và Kinh dị thay vì bị một nhánh nuốt mất."*
-- **Kết luận:** Xử lý ổn an toàn trẻ em, đa gu và cân bằng đa dạng MMR.
+- **Nói:** *"Kids Guard ưu tiên phim gia đình và loại các thể loại như kinh dị, giật gân theo nhãn thể loại — chưa phải bộ lọc độ tuổi, vì dữ liệu chưa có phân loại độ tuổi. Với 4 gu đối nghịch, Mean+Max pooling + MMR chia slot giữ đủ phim Việt, Anime và Kinh dị thay vì bị một nhánh nuốt mất."*
+- **Kết luận:** Ưu tiên phim gia đình khi gu là phim thiếu nhi, đa gu và cân bằng đa dạng MMR.
 
 ### 6. Tab 4 — TC3: Người dùng hiện có & Phân trang (~20s)
 - **Thao tác:** Tab **Người dùng mẫu**, chọn `#42`, đổi giữa `Cluster-Aware MF` và `ClusterPop`, bấm **"Xem thêm 10 phim"**.

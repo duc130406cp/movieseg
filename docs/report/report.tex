@@ -639,7 +639,7 @@ Trước khi phân cụm, nhóm đo chỉ số Hopkins~\cite{hopkins} (Mục~\re
 
 Silhouette cao nhất ở $k = 2$ và $k = 3$, nhưng hai cụm đó chỉ tách người dùng thành các nhóm rất rộng, khó dùng để gợi ý. Nhóm chọn $k = 5$ vì Davies-Bouldin thấp nhất (1,420) và silhouette nhích lên so với $k = 4$. Quan trọng hơn, $k = 5$ là mức nhỏ nhất làm xuất hiện một cụm Horror riêng (104 người dùng), một nhóm khán giả có gu rất khác biệt mà các $k$ nhỏ hơn hòa vào cụm khác.
 
-Bảng~\ref{tab:k-selection} cũng cho thấy một vấn đề: với \code{n\_init = 10}, ARI giữa 10 lần chạy ở $k = 5$ chỉ đạt 0,755, vì một số seed rơi vào cực trị địa phương không có cụm Horror. Pipeline chính (\path{src/train.py}) dùng \code{n\_init = 10} với ba seed mô hình 0, 1, 2; cả ba seed này đều hội tụ về cùng nghiệm có cụm Horror 104 người dùng (silhouette 0,191). Thí nghiệm kiểm tra ổn định trong \path{notebooks/02_clustering.ipynb} cho thấy khi tăng lên \code{n\_init = 50}, ARI trung bình giữa 10 seed đạt 0,998 và cả 10/10 seed đều tìm thấy cụm Horror; phân tích độ nhạy (\path{src/cluster_sensitivity.py}, Mục~\ref{sec:sensitivity}) chạy lại với \code{n\_init = 50} cũng giữ nguyên kết luận H1--H3. Như vậy nghiệm dùng trong pipeline chính là nghiệm ổn định, không phải cực trị địa phương.
+Bảng~\ref{tab:k-selection} cũng cho thấy một vấn đề: với \code{n\_init = 10}, ARI giữa 10 lần chạy ở $k = 5$ chỉ đạt 0,755, vì một số seed rơi vào cực trị địa phương không có cụm Horror. Pipeline chính (\path{src/train.py}) dùng \code{n\_init = 10} với ba seed mô hình 0, 1, 2; cả ba seed này đều hội tụ về cùng nghiệm có cụm Horror 104 người dùng (silhouette 0,191). Thí nghiệm kiểm tra ổn định trong \path{notebooks/02_clustering.ipynb} cho thấy khi tăng lên \code{n\_init = 50}, ARI trung bình giữa 10 seed đạt 0,998 và cả 10/10 seed đều tìm thấy cụm Horror; phân tích độ nhạy (\path{src/cluster_sensitivity.py}, Mục~\ref{sec:sensitivity}) chạy lại với \code{n\_init = 50} cũng giữ nguyên kết luận H1--H3. Như vậy tăng số lần khởi tạo cải thiện rõ độ lặp lại của nghiệm trên cùng dữ liệu. Tuy nhiên nghiệm vẫn nhạy với mẫu: khi lấy mẫu con 80\% người dùng, cụm Horror chỉ xuất hiện 6/10 lần, nên cụm thiểu số này cần được diễn giải thận trọng.
 
 \section{So sánh thuật toán và cách biểu diễn}
 \label{sec:algorithm-comparison}
@@ -804,7 +804,7 @@ Siêu tham số được chọn trên tập validation theo NDCG@10 trung bình 
     \item \textbf{Item-CF:} 20 láng giềng, tối thiểu 2 người dùng chấm chung (cố định, không tinh chỉnh).
     \item \textbf{NCF:} embedding 32 chiều, MLP 128--64, dropout 0,2, Adam với \code{lr = 0.001}, \code{weight\_decay = 1e-4}, batch 4.096, 25 epoch; huấn luyện trên GPU khoảng 12 giây mỗi seed.
 \end{itemize}
-Cần lưu ý hai giá trị được chọn nằm ở biên lưới tìm kiếm: \code{reg = 0.005} là giá trị nhỏ nhất của lưới MF và $\lambda_c = 2{,}0$ là giá trị lớn nhất của lưới ClusterBias MF (\path{models/artifacts/tuning.json} ghi nhận cảnh báo \code{edge\_of\_grid}). Mở rộng lưới có thể tìm được cấu hình tốt hơn một chút; tuy vậy với $\lambda_c$ lớn, độ lệch cụm bị phạt mạnh và ClusterBias MF tiến về Global MF, nên kết luận H2 (không khác biệt) khó thay đổi.
+Cần lưu ý hai giá trị được chọn nằm ở biên lưới tìm kiếm: \code{reg = 0.005} là giá trị nhỏ nhất của lưới MF và $\lambda_c = 2{,}0$ là giá trị lớn nhất của lưới ClusterBias MF (\path{models/artifacts/tuning.json} ghi nhận cảnh báo \code{edge\_of\_grid}). Mở rộng lưới có thể tìm được cấu hình tốt hơn một chút; tuy vậy với $\lambda_c$ lớn, độ lệch cụm bị phạt mạnh và ClusterBias MF tiến về Global MF, nên kết luận H2 (chưa có bằng chứng ClusterBias MF tốt hơn) khó thay đổi.
 
 \section{Quy trình đánh giá}
 \label{sec:protocol}
@@ -879,7 +879,7 @@ Bảng~\ref{tab:overall} cho thấy bốn điểm chính:
         ID & So sánh & Hiệu & KTC 95\% & $p_{\text{Holm}}$ & $r$ & Kết luận \\
         \midrule
         H1 & Cluster-Aware MF $-$ Global MF & $-0{,}0086$ & $[-0{,}0109; -0{,}0063]$ & $3{,}1\cdot10^{-10}$ & $-0{,}122$ & Ủng hộ (kém hơn) \\
-        H2 & ClusterBias MF $-$ Global MF & $-0{,}0005$ & $[-0{,}0010; +0{,}00003]$ & $0{,}929$ & $-0{,}025$ & Không khác biệt \\
+        H2 & ClusterBias MF $-$ Global MF & $-0{,}0005$ & $[-0{,}0010; +0{,}00003]$ & $0{,}929$ & $-0{,}025$ & Chưa có bằng chứng \\
         H3 & ClusterPop $-$ MostPop & $+0{,}0377$ & $[+0{,}0348; +0{,}0407]$ & $2{,}1\cdot10^{-113}$ & $0{,}429$ & Ủng hộ \\
         H4 & Phim mới: hồ sơ cụm $-$ hồ sơ toàn cục & $+0{,}0437$ & $[+0{,}0380; +0{,}0499]$ & $2{,}5\cdot10^{-44}$ & $0{,}881$ & Ủng hộ \\
         H5 & User mới ($n=5$): hồ sơ cụm $-$ hồ sơ cá nhân & $-0{,}0186$ & $[-0{,}0244; -0{,}0128]$ & $1{,}5\cdot10^{-7}$ & $-0{,}222$ & Bác bỏ \\
@@ -895,8 +895,8 @@ Bảng~\ref{tab:overall} cho thấy bốn điểm chính:
 Tất cả các khác biệt trong Bảng~\ref{tab:hypothesis-results}, trừ H2, đều có ý nghĩa sau hiệu chỉnh Holm ($p_{\text{Holm}} < 10^{-6}$). Kết quả gợi ý một cách dùng cụm rõ ràng:
 \begin{itemize}
     \item \textbf{Không nên tách cứng mô hình theo cụm} (H1): mỗi MF con chỉ thấy dữ liệu của cụm mình nên ma trận càng thưa hơn, và kết quả kém Global MF.
-    \item \textbf{Thêm độ lệch theo cụm vào MF không có tác dụng} (H2): MF chung đã tự học được phần lớn thông tin mà cụm mang lại.
-    \item \textbf{Cụm hữu ích khi làm tín hiệu độ phổ biến} (H3) và khi phải suy đoán cho phim mới chưa có đánh giá (H4).
+    \item \textbf{Chưa có bằng chứng độ lệch theo cụm cải thiện MF} (H2, $p_{\text{Holm}} = 0{,}929$). Một cách giải thích là MF chung đã tự học được phần lớn thông tin mà cụm mang lại. Kết quả này không chứng minh hai mô hình tương đương, vì nhóm chưa xác định biên tương đương.
+    \item \textbf{Cụm hữu ích khi làm tín hiệu độ phổ biến} (H3) và khi phải suy đoán cho phim mới chưa có đánh giá (H4). Với H3, mức tăng 21\% là mức tăng tương đối của NDCG@10 trung bình; xét từng người, 43,7\% người dùng tăng điểm, 33,6\% hòa và 22,6\% giảm.
     \item \textbf{Với người dùng mới, vài phim họ tự chọn đã đủ tốt hơn hồ sơ cụm} (H5 bị bác bỏ ở cả $n = 3, 5, 10$).
 \end{itemize}
 
@@ -923,7 +923,7 @@ ClusterPop vượt MostPop ở 4/5 cụm, mạnh nhất cũng ở cụm Horror (
     \label{fig:by-activity}
 \end{figure}
 
-Người dùng được chia ba nhóm bằng nhau theo số lượt đánh giá trên train. Mọi mô hình đều tốt hơn với người dùng hoạt động nhiều, vì tập test của họ có nhiều phim liên quan hơn. ClusterPop vượt MostPop có ý nghĩa ở cả ba nhóm (+0,027; +0,046; +0,041), nên lợi ích của cụm không chỉ đến từ một nhóm hoạt động. Item-CF và NCF kém Global MF ở cả ba nhóm, khoảng cách lớn nhất ở người dùng hoạt động nhiều.
+Người dùng được chia ba nhóm theo phân vị số lượt đánh giá trên train (2.055, 1.954 và 2.008 người được đánh giá). Phần lớn mô hình đạt NDCG@10 cao hơn với người dùng hoạt động nhiều, vì tập test của họ có nhiều phim liên quan hơn; ngoại lệ là Item-CF, gần như không đổi giữa ba nhóm (0,0356; 0,0319; 0,0350). ClusterPop vượt MostPop có ý nghĩa ở cả ba nhóm (+0,027; +0,046; +0,041), nên lợi ích của cụm không chỉ đến từ một nhóm hoạt động. Item-CF và NCF kém Global MF ở cả ba nhóm, khoảng cách lớn nhất ở người dùng hoạt động nhiều.
 
 \section{Người dùng mới và phim mới}
 \label{sec:cold-start}
@@ -972,7 +972,7 @@ Thí nghiệm phim mới mô phỏng 156 phim phát hành năm 2000 chưa có l�
     \label{fig:new-movies}
 \end{figure}
 
-Hồ sơ cụm đạt NDCG@10 0,0747, gấp 2,4 lần hồ sơ toàn cục (0,0310), thậm chí hồ sơ toàn cục còn kém gợi ý ngẫu nhiên (0,0341). H4 được ủng hộ. Hồ sơ cá nhân vẫn tốt nhất (0,0917), nhưng hồ sơ cụm có lợi thế khi chưa biết nhiều về người dùng. Đây là cơ sở cho khối gợi ý phim TMDB trong ứng dụng.
+Hồ sơ cụm đạt NDCG@10 0,0747, gấp 2,4 lần hồ sơ toàn cục (0,0310), thậm chí hồ sơ toàn cục còn kém gợi ý ngẫu nhiên (0,0341). H4 được ủng hộ. Tuy vậy, mức tăng tập trung ở một phần người dùng: xét từng người, 13,8\% tăng điểm, 2,2\% giảm và 83,9\% hòa điểm giữa hồ sơ cụm và hồ sơ toàn cục. Hồ sơ cá nhân vẫn tốt nhất (0,0917), nhưng hồ sơ cụm có lợi thế khi chưa biết nhiều về người dùng. Đây là cơ sở cho khối gợi ý phim TMDB trong ứng dụng.
 
 \section{Cụm trong không gian ẩn}
 \label{sec:latent}
@@ -982,7 +982,7 @@ Nhóm thử thay cụm thể loại bằng cụm trên vector ẩn $p_u$ của G
 \section{Độ nhạy theo số cụm}
 \label{sec:sensitivity}
 
-Chạy lại toàn bộ với $k = 3$ (\code{n\_init = 50}) cho kết luận giống hệt: Cluster-Aware MF kém Global MF ($-0{,}0131$), ClusterBias MF gần như bằng ($-0{,}0008$), ClusterPop vượt MostPop (0,2130 so với 0,1784). Các kết luận H1--H3 vì vậy không phụ thuộc vào lựa chọn $k = 5$.
+Chạy lại toàn bộ với $k = 3$ (\code{n\_init = 50}) cho chiều chênh lệch giống $k = 5$: Cluster-Aware MF kém Global MF ($-0{,}0131$), ClusterBias MF gần như bằng ($-0{,}0008$), ClusterPop vượt MostPop (0,2130 so với 0,1784). Xu hướng trung bình của H1--H3 vì vậy không phụ thuộc vào lựa chọn $k = 5$. Bảng độ nhạy không chứa kiểm định ghép cặp cho $k = 3$, nên kết luận ở đây dừng ở mức xu hướng.
 
 \section{Đa dạng hóa danh sách bằng MMR}
 \label{sec:mmr}
@@ -1000,7 +1000,7 @@ trong đó $S$ là các phim đã chọn. Độ tương đồng kết hợp th�
     \label{fig:mmr}
 \end{figure}
 
-Với ClusterPop, giảm $\lambda$ từ 1,00 xuống 0,75 làm độ đa dạng tăng từ 0,711 lên 0,731 và số phim cùng series trung bình giảm từ 1,14 xuống 0,75, trong khi NDCG@10 gần như giữ nguyên (0,2160 so với 0,2164). Chỉ khi $\lambda \leq 0{,}55$ NDCG@10 mới giảm rõ. Ứng dụng vì vậy dùng $\lambda = 0{,}75$ làm mức ``Cân bằng'' mặc định.
+Với ClusterPop, giảm $\lambda$ từ 1,00 xuống 0,75 làm độ đa dạng tăng từ 0,711 lên 0,731 và số phim cùng series trung bình giảm từ 1,14 xuống 0,75, trong khi NDCG@10 gần như giữ nguyên (0,2160 so với 0,2164). Chỉ khi $\lambda \leq 0{,}55$ NDCG@10 mới giảm rõ. Các số này đo với 40 ứng viên ở seed 0. Giao diện dùng $\lambda = 0{,}75$ làm mức ``Cân bằng'' mặc định nhưng lấy 150 ứng viên để hỗ trợ phân trang. Khi áp dụng cấu hình này cho ClusterPop, độ đa dạng tăng thêm (0,784) và NDCG@10 giảm còn 0,2059 (phép đo bổ sung trên một seed, chưa kiểm định). Vì vậy cần chọn $\lambda$ theo mục tiêu của cấu hình triển khai.
 
 \textbf{Kết luận RQ3:} không nên dùng cụm để tách cứng mô hình. Cụm có giá trị khi làm tín hiệu bổ sung: độ phổ biến trong cụm, hồ sơ cụm cho phim mới, và mô hình riêng cho nhóm khán giả thiểu số như cụm Horror.
 
@@ -1064,11 +1064,11 @@ Backend nạp mọi artifact một lần khi khởi động, nên mỗi yêu c�
 \end{table}
 
 \subsection{Gợi ý cho người dùng mới}
-Khi người dùng chọn một vài phim yêu thích, backend dựng hồ sơ thể loại L1, dùng mô hình K-Means đã huấn luyện để gán cụm $c$, rồi pha hồ sơ cá nhân với tâm cụm: $x_{\text{target}} = 0{,}8\, x_u + 0{,}2\, \mu_c$ (có trọng số IDF theo thể loại). Với chế độ mặc định (mô hình cụm), điểm của một phim ứng viên $i$ là
+Khi người dùng chọn một vài phim yêu thích, backend dựng hồ sơ thể loại L1, dùng mô hình K-Means đã huấn luyện để gán cụm $c$, rồi pha hồ sơ cá nhân với tâm cụm: $x_{\text{target}} = 0{,}8\, x_u + 0{,}2\, \mu_c$ (có trọng số IDF theo thể loại). Với chế độ mặc định ``Kết hợp theo cụm'' (chấm điểm lai, khác mô hình Cluster-Aware MF ở Chương~\ref{chap:recsys}), khi có tín hiệu nhân tố ẩn, điểm của một phim ứng viên $i$ là
 \[
     \text{score}(i) = 0{,}38\, \text{genre}(i) + 0{,}27\, \text{latent}(i) + 0{,}18\, \text{quality}(i) + 0{,}17\, \text{pop}_c(i) + \text{rule}(i) - \text{penalty}(i),
 \]
-trong đó $\text{genre}$ là cosine giữa $x_{\text{target}}$ và thể loại phim, $\text{latent}$ là độ tương đồng nhân tố ẩn MF với các phim đã chọn, $\text{quality}$ là điểm dự đoán chuẩn hóa về $[0, 1]$, $\text{pop}_c$ là độ phổ biến trong cụm. Phim là hệ quả của một luật kết hợp có vế trái nằm trong các phim đã chọn được cộng $\text{rule}(i) = 0{,}04 \cdot \min(1, (\text{Lift} - 1)/3)$, ưu tiên luật của cụm rồi mới tới luật toàn cục; phim Horror bị trừ 0,18 nếu gu người dùng không có Horror (0,08 nếu gu có Thriller/Mystery). Mỗi phim gợi ý đi kèm lý do. Ví dụ khi chọn \emph{Matrix (1999)}, người dùng được gán Cụm \#0 (Action/Sci-Fi); cụm này không có luật riêng bắt đầu từ \emph{Matrix}, nên hệ thống dùng luật toàn cục ``Matrix $\Rightarrow$ Terminator 2 (Lift 1,92)'' (Hình~\ref{fig:demo-recommend}). Nếu người dùng chọn phim có gu rất khác nhau, danh sách được chia suất theo từng nhóm phim để không nhóm nào bị lấn át.
+trong đó $\text{genre}$ là cosine giữa $x_{\text{target}}$ và thể loại phim, $\text{latent}$ là độ tương đồng nhân tố ẩn MF với các phim đã chọn, $\text{quality}$ là điểm dự đoán chuẩn hóa về $[0, 1]$, $\text{pop}_c$ là độ phổ biến trong cụm. Khi không có tín hiệu nhân tố ẩn, trọng số thể loại/chất lượng/phổ biến trong cụm đổi thành 0,56/0,24/0,20. Phim là hệ quả của một luật kết hợp có vế trái nằm trong các phim đã chọn được cộng $\text{rule}(i) = 0{,}04 \cdot \min(1, (\text{Lift} - 1)/3)$, ưu tiên luật của cụm rồi mới tới luật toàn cục; phim Horror bị trừ 0,18 nếu gu người dùng không có Horror (0,08 nếu gu có Thriller/Mystery). Mỗi phim gợi ý đi kèm lý do. Ví dụ khi chọn \emph{Matrix (1999)}, người dùng được gán Cụm \#0 (Action/Sci-Fi); cụm này không có luật riêng bắt đầu từ \emph{Matrix}, nên hệ thống dùng luật toàn cục ``Matrix $\Rightarrow$ Terminator 2 (Lift 1,92)'' (Hình~\ref{fig:demo-recommend}). Nếu người dùng chọn phim có gu rất khác nhau, danh sách được chia suất theo từng nhóm phim để không nhóm nào bị lấn át.
 
 \subsection{Gợi ý phim Việt và phim chiếu rạp}
 Danh mục TMDB gồm 1.873 phim. Mỗi phim được mã hóa trước thành vector ngữ nghĩa bằng mô hình đa ngôn ngữ \code{intfloat/multilingual-e5-small}~\cite{e5} và lưu trong \path{vn_embeddings.npy}; nếu thiếu tệp này hệ thống tự chuyển sang TF-IDF (Mục~\ref{sec:theory-text}). Khi nạp, các vector được trừ vector trung bình của danh mục (mean-centering) để giảm thành phần chung mà mọi phim đều có. Khi gợi ý, độ tương đồng ngữ nghĩa với các phim người dùng thích kết hợp trung bình và cực đại, $\text{sem}(i) = 0{,}55 \cos(e_i, \bar e_u) + 0{,}45 \max_{s} \cos(e_i, e_s)$, để một phim gần với \emph{bất kỳ} phim mồi nào vẫn được chú ý khi người dùng có nhiều gu. Điểm cuối cùng là
@@ -1083,7 +1083,7 @@ với $\text{lang}$ là mức trùng ngôn ngữ/quốc gia, $\text{quality}$ l�
 Để tránh gợi ý nhiều phần của cùng một series, khóa series được trích từ tên phim. Với tên dạng ``X và Y'' hoặc ``X and the Y'', phần ``X'' chỉ được coi là tên series khi có ít nhất ba từ hoặc khi ít nhất hai phim khác nhau trong danh mục cùng dùng nó. Nhờ vậy ``Deadpool và Wolverine'' vẫn cùng series với \emph{Deadpool}, còn các cụm chung chung như ``The Princess'' không làm hai phim không liên quan bị coi là trùng nhau.
 
 \subsection{Kids Guard}
-Khi các phim người dùng chọn đều là phim thiếu nhi, hệ thống bật Kids Guard: loại phim kinh dị và phim 18+, đồng thời hạ hạng phim hoạt hình dành cho người lớn. Phim có dưới 10 lượt bình chọn hoặc điểm dưới 5,0 trên TMDB cũng bị hạ hạng để tránh gợi ý phim chất lượng thấp.
+Khi tất cả phim mồi có dấu hiệu phù hợp với thiếu nhi, hệ thống bật Kids Guard: ưu tiên phim gia đình và loại một số thể loại theo quy tắc (Horror, Thriller, Film-Noir, War, cùng phim gia đình chính kịch/lãng mạn không có yếu tố hoạt hình hay kỳ ảo). Quy tắc này dựa trên nhãn thể loại; danh mục TMDB hiện không có trường phân loại độ tuổi, nên Kids Guard \emph{chưa xác minh} độ tuổi phù hợp và không phải bộ lọc độ tuổi nghiêm ngặt. Phim có dưới 10 lượt bình chọn hoặc điểm dưới 5,0 trên TMDB cũng bị hạ hạng để tránh gợi ý phim chất lượng thấp.
 
 \section{Giao diện}
 \label{sec:frontend}
@@ -1164,7 +1164,7 @@ Bộ kiểm thử pytest gồm 201 ca trong 20 tệp (198 ca đạt; 3 ca kiểm
 
 Kết quả quan trọng nhất là \emph{cách} dùng cụm quyết định cụm có ích hay không. Khi tách mô hình, mỗi cụm mất đi dữ liệu của các cụm khác, trong khi Matrix Factorization vốn đã tự học được các nhóm gu trong không gian ẩn. Khi dùng cụm làm tín hiệu độ phổ biến, cụm bổ sung đúng thông tin mà độ phổ biến toàn cục thiếu: ``phim được nhiều người \emph{giống tôi} thích''.
 
-Kết quả cũng cho thấy giới hạn của đánh giá offline. Trên MovieLens, độ phổ biến là đối thủ rất mạnh vì người dùng thường chấm những phim nổi tiếng, nên các mô hình dựa trên độ phổ biến được lợi khi đo bằng P@10 hay NDCG@10. Đổi lại, các mô hình này có Coverage và Novelty thấp. Ứng dụng xử lý mâu thuẫn này bằng MMR: với $\lambda = 0{,}75$, danh sách đa dạng hơn mà gần như không mất độ chính xác.
+Kết quả cũng cho thấy giới hạn của đánh giá offline. Trên MovieLens, độ phổ biến là đối thủ rất mạnh vì người dùng thường chấm những phim nổi tiếng, nên các mô hình dựa trên độ phổ biến được lợi khi đo bằng P@10 hay NDCG@10. Đổi lại, các mô hình này có Coverage và Novelty thấp. Ứng dụng xử lý mâu thuẫn này bằng MMR: với $\lambda = 0{,}75$ và 40 ứng viên, danh sách đa dạng hơn mà gần như không mất độ chính xác; với 150 ứng viên như trên giao diện, độ đa dạng tăng thêm nhưng NDCG@10 giảm khoảng 5\% tương đối.
 
 \section{Hạn chế}
 \label{sec:limitations}

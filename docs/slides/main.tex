@@ -333,14 +333,14 @@
         \textbf{ID} & \textbf{So sánh (dự đoán)} & \textbf{Hiệu} & $\boldsymbol{p_{\text{Holm}}}$ & \textbf{Kết luận}\\
         \midrule
         H1 & Cluster-Aware MF $-$ Global MF (\emph{kém hơn}) & $-0{,}0086$ & $3{,}1\cdot10^{-10}$ & ủng hộ (kém hơn)\\
-        H2 & ClusterBias MF $-$ Global MF (\emph{tốt hơn}) & $-0{,}0005$ & $0{,}929$ & không khác biệt\\
+        H2 & ClusterBias MF $-$ Global MF (\emph{tốt hơn}) & $-0{,}0005$ & $0{,}929$ & chưa có bằng chứng\\
         H3 & ClusterPop $-$ MostPop (\emph{tốt hơn}) & $+0{,}0377$ & $2{,}1\cdot10^{-113}$ & ủng hộ\\
         H4 & Phim mới: hồ sơ cụm $-$ toàn cục (\emph{tốt hơn}) & $+0{,}0437$ & $2{,}5\cdot10^{-44}$ & ủng hộ\\
         H5 & User mới: hồ sơ cụm $-$ cá nhân (\emph{tốt hơn}) & $-0{,}0186$ & $1{,}5\cdot10^{-7}$ & bác bỏ\\
         \bottomrule
       \end{tabular}}}
       \vspace{2.5mm}
-      {\footnotesize\color{Muted} H1 dự đoán tách cụm \emph{kém hơn} nên hiệu âm là ủng hộ; H5 dự đoán hồ sơ cụm \emph{tốt hơn} nên hiệu âm là bác bỏ. H5 ở $n = 5$ (tương tự ở $n = 3, 10$). Kết luận H1--H3 giữ nguyên khi $k = 3$.\par}
+      {\footnotesize\color{Muted} H1 dự đoán tách cụm \emph{kém hơn} nên hiệu âm là ủng hộ; H5 dự đoán hồ sơ cụm \emph{tốt hơn} nên hiệu âm là bác bỏ. H5 ở $n = 5$ (tương tự ở $n = 3, 10$). Chiều chênh lệch H1--H3 giữ nguyên khi $k = 3$ (xu hướng trung bình).\par}
     \end{column}
     \begin{column}{0.32\textwidth}
       \takeaway{\textbf{Tách cứng mô hình theo cụm thì có hại.}}
@@ -394,7 +394,7 @@
       \takeaway{$\text{MMR}(i) = \lambda\,\text{rel}(i) - (1-\lambda)\max_{j\in S}\text{sim}(i,j)$; sim gồm thể loại, nhân tố ẩn, khóa series (khối TMDB: embedding E5).}
     \end{column}
     \begin{column}{0.49\textwidth}
-      \takeaway{ClusterPop, $\lambda = 0{,}75$: đa dạng 0,711 $\to$ 0,731, phim cùng series 1,14 $\to$ 0,75, NDCG@10 giữ nguyên. Mức mặc định.}
+      \takeaway{$\lambda = 0{,}75$, 40 ứng viên: ILD 0,711 $\to$ 0,731, NDCG giữ nguyên. Giao diện (150 ứng viên): ILD 0,784, NDCG 0,206.}
     \end{column}
   \end{columns}
 \end{frame}
@@ -422,7 +422,7 @@
         \item 5 tab: dữ liệu, phân cụm, luật, gợi ý, so sánh mô hình.
         \item Gợi ý kèm lý do: cụm, luật kết hợp, thể loại.
         \item Khối TMDB: 1.873 phim (505 phim Việt), embedding \texttt{multilingual-e5-small} + MMR, chặn lặp series.
-        \item Kids Guard: loại phim kinh dị, 18+ khi gu là phim thiếu nhi.
+        \item Kids Guard: ưu tiên phim gia đình theo nhãn thể loại.
         \item 201 ca kiểm thử pytest (198 đạt, 3 bỏ qua khi thiếu \texttt{numba}); 6 notebook chạy sạch.
       \end{itemize}
     \end{column}
@@ -457,7 +457,7 @@
       \takeaway{\textbf{TC1 -- Matrix:} cụm + luật kết hợp ở khối MovieLens; khối TMDB nối tiếp bằng phim hiện đại, chặn lặp series.}
     \end{column}
     \begin{column}{0.32\textwidth}
-      \takeaway{\textbf{TC2 -- Kids Guard \& đa gu:} Toy Story chỉ ra phim an toàn; 4 gu (Your Name, Get Out, Mai, Mad Max) được MMR chia suất.}
+      \takeaway{\textbf{TC2 -- Kids Guard \& đa gu:} Toy Story ưu tiên phim gia đình theo nhãn thể loại; 4 gu (Your Name, Get Out, Mai, Mad Max) được MMR chia suất.}
     \end{column}
     \begin{column}{0.32\textwidth}
       \takeaway{\textbf{TC3 -- User \#42:} so ClusterPop với Cluster-Aware MF, ``Xem thêm 10 phim'' giữ nguyên thứ tự top-10.}
