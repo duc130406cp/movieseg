@@ -52,10 +52,13 @@ def load_json(path):
         return json.load(f)
 
 
-def save(fig, name):
-    fig.tight_layout()
-    fig.savefig(OUT_PDF / f"{name}.pdf")
-    fig.savefig(OUT_PNG / f"{name}.png", dpi=200)
+def save(fig, name, pdf=True, png=True, **layout):
+    """Ghi PDF cho báo cáo và/hoặc PNG cho slide; layout truyền vào tight_layout (vd. w_pad)."""
+    fig.tight_layout(**layout)
+    if pdf:
+        fig.savefig(OUT_PDF / f"{name}.pdf")
+    if png:
+        fig.savefig(OUT_PNG / f"{name}.png", dpi=200)
     plt.close(fig)
 
 
@@ -78,7 +81,7 @@ def top_genres():
     ax.barh(d["genre"], d["count"] / 1000, color=NAVY)
     ax.set_xlabel("Số lượt đánh giá (nghìn)")
     ax.set_title("10 thể loại được đánh giá nhiều nhất (tập train)")
-    save(fig, "top_genres")
+    save(fig, "top_genres", png=False)
 
 
 def k_selection():
@@ -112,42 +115,49 @@ def k_selection():
     lines = ax.get_lines()[:1] + ax3.get_lines()
     ax.legend(lines, [l.get_label() for l in lines], loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=8)
     ax.set_title("Kích thước và độ ổn định cụm")
-    save(fig, "k_selection")
+    save(fig, "k_selection", w_pad=3.0)
+
+
+def pca_explained_variance():
+    """Tỷ lệ phương sai của PC1, PC2 trên hồ sơ L1 của toàn bộ user (cùng cách src/generate_v1_extras.py)."""
+    import sys
+
+    from sklearn.decomposition import PCA
+
+    sys.path.insert(0, str(ROOT))
+    from src.preprocessing import build_user_genre_matrix
+
+    train = pd.read_parquet(ROOT / "data" / "processed" / "train.parquet")
+    movies = pd.read_parquet(ART / "movies_meta.parquet")
+    genre_matrix = build_user_genre_matrix(train, movies, normalize="l1")
+    return PCA(n_components=2, random_state=42).fit(genre_matrix.values).explained_variance_ratio_
 
 
 def pca_clusters():
     d = pd.read_parquet(ART / "cluster_pca_sample.parquet")
+    var = pca_explained_variance()
     fig, ax = plt.subplots(figsize=(6, 4.2))
     for c in sorted(d["cluster"].unique()):
         s = d[d["cluster"] == c]
         ax.scatter(s["pca_x"], s["pca_y"], s=10, alpha=0.7, color=CLUSTER_COLORS[c], label=CLUSTER_NAMES[c])
-    ax.set_xlabel("PC1")
-    ax.set_ylabel("PC2")
+    ax.set_xlabel(f"PC1 ({var[0] * 100:.1f}% phương sai)")
+    ax.set_ylabel(f"PC2 ({var[1] * 100:.1f}% phương sai)")
     ax.set_title("Hồ sơ thể loại người dùng trên PCA 2D (mẫu 744 user)")
     ax.legend(fontsize=8, markerscale=2, loc="best")
     save(fig, "pca_clusters")
 
 
-def cluster_sizes():
-    d = pd.read_parquet(ART / "cluster_profiles.parquet")
-    fig, ax = plt.subplots(figsize=(6, 3.0))
-    labels = [CLUSTER_NAMES[c] for c in d["cluster"]]
-    bars = ax.barh(labels[::-1], d["user_count"][::-1], color=[CLUSTER_COLORS[c] for c in d["cluster"]][::-1])
-    ax.bar_label(bars, padding=3, fontsize=9)
-    ax.set_xlabel("Số người dùng")
-    ax.set_title("Kích thước 5 cụm K-Means (k = 5)")
-    ax.set_xlim(0, d["user_count"].max() * 1.15)
-    save(fig, "cluster_sizes")
-
-
 def model_comparison():
     m = load_json(ART / "metrics.json")["models"]
-    order = ["baseline", "itemcf", "ncf", "cluster_aware_mf", "cluster_bias_mf", "global_mf", "most_popular", "cluster_popularity"]
+    # barh vẽ phần tử đầu ở dưới cùng: sắp tăng dần theo NDCG@10 để thanh tốt nhất nằm trên cùng.
+    order = sorted(MODEL_NAMES, key=lambda k: m[k]["NDCG@10"]["mean"])
     names = [MODEL_NAMES[k] for k in order]
     ndcg = [m[k]["NDCG@10"]["mean"] for k in order]
     ndcg_sd = [m[k]["NDCG@10"]["std"] for k in order]
     cov = [m[k]["coverage"]["mean"] * 100 for k in order]
-    colors = [GREY, GREY, GREY, BLUE, BLUE, NAVY, GOLD, RED]
+    model_colors = {"baseline": GREY, "itemcf": GREY, "ncf": GREY, "cluster_aware_mf": BLUE,
+                    "cluster_bias_mf": BLUE, "global_mf": NAVY, "most_popular": GOLD, "cluster_popularity": RED}
+    colors = [model_colors[k] for k in order]
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
     ax = axes[0]
     bars = ax.barh(names, ndcg, xerr=ndcg_sd, color=colors, capsize=2)
@@ -205,7 +215,7 @@ def cold_start():
     labels = {"most_popular": "MostPop", "cluster_profile": "Hồ sơ cụm", "cluster_popularity": "Phổ biến trong cụm",
               "personal_profile": "Hồ sơ cá nhân", "blend_profile": "Trộn cá nhân + cụm"}
     colors = [GOLD, BLUE, RED, NAVY, TEAL]
-    fig, ax = plt.subplots(figsize=(7, 3.3))
+    fig, ax = plt.subplots(figsize=(7, 3.9))
     for mth, col in zip(methods, colors):
         s = d[d["method"] == mth].sort_values("n")
         ax.errorbar(s["n"], s["NDCG@10_mean"], yerr=s["NDCG@10_std"], marker="o", color=col, label=labels[mth], capsize=2)
@@ -213,7 +223,8 @@ def cold_start():
     ax.set_xlabel("Số phim người dùng mới chọn (n)")
     ax.set_ylabel("NDCG@10")
     ax.set_title("Người dùng mới (858 user cold-start)")
-    ax.legend(fontsize=8, ncol=2)
+    # Legend đặt dưới khung để không che các đường.
+    ax.legend(fontsize=8, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.2), frameon=False)
     save(fig, "cold_start")
 
 
@@ -239,9 +250,12 @@ def mmr_tradeoff():
     for ax, mdl, col in zip(axes, ["cluster_popularity", "global_mf"], [RED, NAVY]):
         s = d[d["model"] == mdl].sort_values("mmr_lambda", ascending=False)
         ax.plot(s["diversity"], s["NDCG@10"], "o-", color=col)
-        for _, row in s[s["mmr_lambda"].isin([1.0, 0.75, 0.55, 0.5])].iterrows():
+        # Nhãn λ=1.00 đặt dưới-phải để không đè lên đường; các nhãn khác đặt trên-phải.
+        offsets = {1.0: (5, -11), 0.75: (4, 4), 0.55: (4, 4), 0.5: (-8, 7)}
+        for _, row in s[s["mmr_lambda"].isin(list(offsets))].iterrows():
             ax.annotate(f"λ={row['mmr_lambda']:.2f}", (row["diversity"], row["NDCG@10"]), fontsize=7,
-                        textcoords="offset points", xytext=(4, 3))
+                        textcoords="offset points", xytext=offsets[row["mmr_lambda"]])
+        ax.margins(x=0.08, y=0.12)
         ax.set_xlabel("Độ đa dạng (ILD)")
         ax.set_ylabel("NDCG@10")
         ax.set_title(MODEL_NAMES[mdl])
@@ -250,7 +264,7 @@ def mmr_tradeoff():
 
 
 if __name__ == "__main__":
-    for fn in [rating_distribution, top_genres, k_selection, pca_clusters, cluster_sizes, model_comparison,
+    for fn in [rating_distribution, top_genres, k_selection, pca_clusters, model_comparison,
                by_cluster, by_activity, cold_start, new_movies, mmr_tradeoff]:
         fn()
         print("ok", fn.__name__)

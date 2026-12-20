@@ -27,11 +27,21 @@
 \usepackage{tabularx}
 \usepackage{multirow}
 \usepackage{xcolor}
-\usepackage{xurl}
+\usepackage{url}
 \usepackage[labelfont=bf, labelsep=period, font=small]{caption}
 \usepackage[left=3cm, right=2cm, top=2cm, bottom=2cm]{geometry}
 \usepackage{setspace}
 \onehalfspacing
+\usepackage{enumitem}
+\usepackage{etoolbox}
+% Thu gọn khoảng trắng phía trên/dưới tiêu đề chương (mặc định 50pt/40pt).
+\makeatletter
+\patchcmd{\@makechapterhead}{\vspace*{50\p@}}{\vspace*{0\p@}}{}{}
+\patchcmd{\@makechapterhead}{\vskip 40\p@}{\vskip 24\p@}{}{}
+\patchcmd{\@makeschapterhead}{\vspace*{50\p@}}{\vspace*{0\p@}}{}{}
+\patchcmd{\@makeschapterhead}{\vskip 40\p@}{\vskip 24\p@}{}{}
+\makeatother
+\setlist{itemsep=2pt, topsep=4pt, parsep=0pt}
 
 \usepackage[titles]{tocloft}
 \setlength{\cftchapnumwidth}{2.8em}
@@ -41,6 +51,7 @@
 \setlength{\cftsubsecnumwidth}{4.4em}
 \setlength{\cftfignumwidth}{3.6em}
 \setlength{\cfttabnumwidth}{3.6em}
+\setlength{\cftbeforechapskip}{4pt}
 \usepackage{hyperref}
 \hypersetup{
     colorlinks=true,
@@ -60,8 +71,8 @@
 
 \newcommand{\projectname}{MovieSeg}
 \newcommand{\code}[1]{\texttt{#1}}
-% Đánh dấu thông tin cần điền trước khi nộp.
-\newcommand{\TODO}[1]{\textcolor{red}{[#1]}}
+% Ô bảng hai dòng: trung bình và độ lệch chuẩn qua 3 seed.
+\newcommand{\msd}[2]{\begin{tabular}[t]{@{}r@{}}#1\\[-4pt]{\scriptsize\color{gray}$\pm$#2}\end{tabular}}
 % Chèn ảnh chụp màn hình nếu có, nếu không thì hiện khung nhắc.
 \newcommand{\screenshotplaceholder}[3]{%
     \IfFileExists{figures/#1}{%
@@ -174,7 +185,10 @@ Kết quả được đóng gói thành ứng dụng web FastAPI và Next.js ch�
 \noindent\textbf{Từ khóa:} hệ thống gợi ý, phân cụm người dùng, K-Means, luật kết hợp, FP-Growth, Matrix Factorization, MovieLens.
 
 \cleardoublepage
+\begingroup
+\singlespacing
 \tableofcontents
+\endgroup
 
 \cleardoublepage
 \phantomsection
@@ -187,6 +201,42 @@ Kết quả được đóng gói thành ứng dụng web FastAPI và Next.js ch�
 \addcontentsline{toc}{chapter}{DANH MỤC BẢNG}
 \renewcommand{\listtablename}{DANH MỤC BẢNG}
 \listoftables
+
+\cleardoublepage
+\chapter*{DANH MỤC CHỮ VIẾT TẮT}
+\addcontentsline{toc}{chapter}{DANH MỤC CHỮ VIẾT TẮT}
+
+\begin{center}
+\small
+\begin{tabular}{>{\bfseries}l l}
+    \toprule
+    Viết tắt & Ý nghĩa \\
+    \midrule
+    API & Application Programming Interface -- giao diện lập trình ứng dụng \\
+    ARI & Adjusted Rand Index -- chỉ số Rand hiệu chỉnh \\
+    CF & Collaborative Filtering -- lọc cộng tác \\
+    DB & Davies-Bouldin index -- chỉ số Davies-Bouldin \\
+    EDA & Exploratory Data Analysis -- khám phá dữ liệu \\
+    GMM & Gaussian Mixture Model -- mô hình hỗn hợp Gauss \\
+    ILD & Intra-List Diversity -- độ đa dạng trong danh sách \\
+    KTC & Khoảng tin cậy \\
+    MAE & Mean Absolute Error -- sai số tuyệt đối trung bình \\
+    MF & Matrix Factorization -- phân rã ma trận \\
+    MLP & Multi-Layer Perceptron -- mạng nơ-ron nhiều tầng \\
+    MMR & Maximal Marginal Relevance \\
+    MSE & Mean Squared Error -- sai số bình phương trung bình \\
+    NCF & Neural Collaborative Filtering \\
+    NDCG & Normalized Discounted Cumulative Gain \\
+    PCA & Principal Component Analysis -- phân tích thành phần chính \\
+    P@$K$, R@$K$ & Precision@$K$, Recall@$K$ \\
+    RMSE & Root Mean Squared Error -- căn sai số bình phương trung bình \\
+    RQ & Research Question -- câu hỏi nghiên cứu \\
+    SGD & Stochastic Gradient Descent -- hạ gradient ngẫu nhiên \\
+    TF-IDF & Term Frequency -- Inverse Document Frequency \\
+    TMDB & The Movie Database \\
+    \bottomrule
+\end{tabular}
+\end{center}
 
 \cleardoublepage
 \pagenumbering{arabic}
@@ -202,13 +252,11 @@ Kết quả được đóng gói thành ứng dụng web FastAPI và Next.js ch�
 \label{sec:detai}
 
 \subsection{Giới thiệu}
-\vspace{0.5cm}
 Hệ thống gợi ý là thành phần cốt lõi của các nền tảng phim trực tuyến: với hàng nghìn bộ phim trong danh mục, người xem cần được dẫn tới những phim phù hợp với gu của mình. Các mô hình lọc cộng tác như Matrix Factorization học trực tiếp từ ma trận đánh giá người dùng -- phim, nhưng ma trận này thường rất thưa và mỗi người dùng chỉ đánh giá một phần nhỏ danh mục. Một ý tưởng tự nhiên là gom người dùng có gu tương tự vào cùng một cụm, rồi khai thác thông tin của cụm để gợi ý tốt hơn, đặc biệt cho người dùng mới hoặc phim mới.
 
 \projectname{} là dự án phân tích khán giả và gợi ý phim trên bộ dữ liệu MovieLens 1M, được thực hiện cho học phần Khai phá và phân tích dữ liệu. Dự án kết hợp ba kỹ thuật khai phá dữ liệu: phân cụm người dùng bằng K-Means, khai phá luật kết hợp bằng FP-Growth và so sánh 8 mô hình gợi ý, từ các mô hình dựa trên độ phổ biến tới Matrix Factorization và Neural Collaborative Filtering (NCF). Kết quả được đóng gói thành backend FastAPI và giao diện web Next.js, có thêm khối gợi ý phim Việt và phim chiếu rạp lấy từ TMDB~\cite{tmdb}.
 
 \subsection{Câu hỏi nghiên cứu và giả thuyết}
-\vspace{0.5cm}
 Câu hỏi trung tâm của dự án là: \emph{phân cụm người dùng có cải thiện chất lượng gợi ý không, nên dùng cụm theo cách nào, và nhóm khán giả nào được lợi nhất?} Câu hỏi này được tách thành ba câu hỏi nghiên cứu:
 \begin{itemize}
     \item \textbf{RQ1 -- Phân khúc khán giả:} dữ liệu đánh giá có cấu trúc cụm theo thể loại không, và các cụm có diễn giải được không?
@@ -218,7 +266,7 @@ Câu hỏi trung tâm của dự án là: \emph{phân cụm người dùng có c
 
 Để trả lời RQ3 một cách kiểm chứng được, nhóm cố định trước năm giả thuyết (Bảng~\ref{tab:hypotheses}), mỗi giả thuyết so sánh một mô hình có dùng cụm với một mô hình tham chiếu không dùng cụm.
 
-\begin{table}[H]
+\begin{table}[htbp]
     \centering
     \caption{Các giả thuyết được kiểm định}
     \label{tab:hypotheses}
@@ -236,29 +284,37 @@ Câu hỏi trung tâm của dự án là: \emph{phân cụm người dùng có c
     \end{tabularx}
 \end{table}
 
-\subsection{Thông tin cơ bản}
-\vspace{0.5cm}
-\textbf{Tên dự án:} \projectname{} \\
-\textbf{Bài toán:} Phân cụm người dùng, khai phá luật kết hợp và gợi ý phim top-10 \\
-\textbf{Bộ dữ liệu chính:} MovieLens 1M (GroupLens Research) \\
-\textbf{Dữ liệu bổ sung:} Danh mục 1.873 phim từ TMDB (505 phim Việt, 27 phim đang chiếu, 6 phim sắp chiếu) \\
-\textbf{Kỹ thuật chính:} K-Means, FP-Growth, Matrix Factorization, Item-CF, NCF, MMR \\
-\textbf{Sản phẩm:} Backend FastAPI~\cite{fastapi}, frontend Next.js~\cite{nextjs}, 6 notebook thực nghiệm, 177 ca kiểm thử pytest
+Thông tin cơ bản của dự án được tóm tắt trong Bảng~\ref{tab:project-info}.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Thông tin cơ bản của dự án}
+    \label{tab:project-info}
+    \begin{tabularx}{\textwidth}{>{\bfseries}p{3.4cm}X}
+        \toprule
+        Bài toán & Phân cụm người dùng, khai phá luật kết hợp và gợi ý phim top-10 \\
+        Dữ liệu chính & MovieLens 1M (GroupLens Research) \\
+        Dữ liệu bổ sung & 1.873 phim TMDB (505 phim Việt, 27 phim đang chiếu, 6 phim sắp chiếu) \\
+        Kỹ thuật chính & K-Means, FP-Growth, Matrix Factorization, Item-CF, NCF, MMR \\
+        Sản phẩm & Backend FastAPI~\cite{fastapi}, frontend Next.js~\cite{nextjs}, 6 notebook thực nghiệm, 201 ca kiểm thử pytest trong 20 tệp \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
 
 \section{Sản phẩm hệ thống}
 \label{sec:system-product}
 
 \subsection{Kiến trúc tổng quan}
-\vspace{0.5cm}
 \projectname{} được tổ chức theo ba lớp. Lớp thực nghiệm gồm các module Python trong \path{src/} và 6 notebook, có nhiệm vụ chia dữ liệu, phân cụm, khai phá luật, huấn luyện và đánh giá mô hình; toàn bộ kết quả được ghi ra \path{models/artifacts/} và \path{results/}. Lớp phục vụ là backend FastAPI (\path{api/main.py}), nạp sẵn các artifact đã huấn luyện và trả gợi ý qua API. Lớp giao diện là ứng dụng Next.js trong \path{ui/}, gồm năm tab: khám phá dữ liệu, phân khúc khán giả, luật kết hợp, gợi ý phim và so sánh mô hình.
 
 Cách tổ chức này giữ số liệu thống nhất giữa notebook, API và giao diện: backend và frontend chỉ đọc lại artifact đã ghi, không tự tính lại kết quả thực nghiệm.
 
 \subsection{Chức năng chính}
-\vspace{0.5cm}
+\enlargethispage{\baselineskip}
 \begin{enumerate}
     \item \textbf{Khám phá dữ liệu:} thống kê MovieLens 1M, phân phối điểm, thể loại phổ biến, đuôi dài, chỉ số Hopkins và kiểm định Chi-square theo nhân khẩu học.
-    \item \textbf{Phân khúc khán giả (RQ1):} 5 cụm K-Means trên hồ sơ thể loại, trực quan hóa trên PCA 2D.
+    \item \textbf{Phân khúc khán giả (RQ1):} 5 cụm K-Means trên hồ sơ thể loại, trực quan hóa bằng PCA.
     \item \textbf{Luật kết hợp (RQ2):} luật phim -- phim và thể loại -- thể loại trên toàn tập và theo từng cụm, lọc theo Lift và Support.
     \item \textbf{Gợi ý phim:} cho người dùng mới (cold-start), cho người dùng đã có lịch sử, và cho phim Việt / phim chiếu rạp từ TMDB.
     \item \textbf{So sánh 8 mô hình (RQ3):} bảng chỉ số trung bình $\pm$ độ lệch chuẩn qua 3 seed.
@@ -276,15 +332,22 @@ Chương này trình bày các kỹ thuật và độ đo được dùng trong d
 \label{sec:theory-clustering}
 
 \subsection{Thuật toán K-Means}
-\vspace{0.5cm}
 Cho $n$ điểm $x_1, \dots, x_n \in \mathbb{R}^d$ và số cụm $k$, K-Means~\cite{macqueen} tìm phân hoạch $C_1, \dots, C_k$ cực tiểu tổng bình phương khoảng cách trong cụm:
 \[
     J = \sum_{j=1}^{k} \sum_{x \in C_j} \lVert x - \mu_j \rVert^2, \qquad \mu_j = \frac{1}{|C_j|} \sum_{x \in C_j} x .
 \]
 Thuật toán lặp hai bước cho tới khi hội tụ: gán mỗi điểm vào tâm gần nhất, rồi cập nhật mỗi tâm bằng trung bình các điểm trong cụm. Vì $J$ không lồi, kết quả phụ thuộc điểm khởi tạo; tham số \code{n\_init} chạy lại nhiều lần với khởi tạo khác nhau và giữ nghiệm có $J$ nhỏ nhất. Dự án dùng cài đặt K-Means, GMM và Agglomerative của \code{scikit-learn}~\cite{sklearn}. Trong dự án, mỗi điểm $x_u$ là hồ sơ thể loại của người dùng $u$, chuẩn hóa L1 để $\sum_g x_{ug} = 1$.
 
+\subsection{Các thuật toán đối chứng và trực quan hóa}
+Để kiểm tra kết quả không phụ thuộc vào thuật toán, dự án đối chiếu K-Means với:
+\begin{itemize}
+    \item \textbf{GMM:} coi dữ liệu là hỗn hợp $k$ phân phối chuẩn, ước lượng bằng EM; mỗi điểm được gán vào cụm có xác suất hậu nghiệm lớn nhất.
+    \item \textbf{Agglomerative:} phân cụm phân cấp từ dưới lên, gộp dần hai cụm gần nhất theo liên kết Ward (gộp cặp làm tổng bình phương trong cụm tăng ít nhất).
+    \item \textbf{DBSCAN:} phân cụm theo mật độ với bán kính \code{eps} và \code{min\_samples}; điểm ở vùng thưa là nhiễu. Không cần chọn $k$ nhưng nhạy với \code{eps}.
+\end{itemize}
+\textbf{PCA} chiếu dữ liệu lên các hướng có phương sai lớn nhất (vector riêng của ma trận hiệp phương sai). Dự án chỉ dùng PCA 2 chiều để trực quan hóa cụm; tỷ lệ phương sai giữ lại cho biết hình chiếu phản ánh cấu trúc 18 chiều tới đâu.
+
 \subsection{Chỉ số Hopkins}
-\vspace{0.5cm}
 Chỉ số Hopkins~\cite{hopkins} đo xu hướng phân cụm của dữ liệu. Lấy $m$ điểm ngẫu nhiên đều trong không gian dữ liệu và $m$ điểm mẫu từ chính dữ liệu. Gọi $u_i$ là khoảng cách từ điểm ngẫu nhiên thứ $i$ tới điểm dữ liệu gần nhất, $w_i$ là khoảng cách từ điểm mẫu thứ $i$ tới điểm dữ liệu gần nhất khác nó:
 \[
     H = \frac{\sum_{i=1}^{m} u_i}{\sum_{i=1}^{m} u_i + \sum_{i=1}^{m} w_i}.
@@ -292,7 +355,6 @@ Chỉ số Hopkins~\cite{hopkins} đo xu hướng phân cụm của dữ liệu.
 Dữ liệu phân bố đều cho $H \approx 0{,}5$; dữ liệu có cụm cho $H$ gần 1, vì điểm ngẫu nhiên thường rơi vào vùng trống, xa dữ liệu.
 
 \subsection{Đánh giá chất lượng cụm}
-\vspace{0.5cm}
 \textbf{Silhouette}~\cite{rousseeuw}. Với điểm $x$, gọi $a(x)$ là khoảng cách trung bình tới các điểm cùng cụm và $b(x)$ là khoảng cách trung bình nhỏ nhất tới các điểm của một cụm khác:
 \[
     s(x) = \frac{b(x) - a(x)}{\max\{a(x), b(x)\}} \in [-1, 1].
@@ -311,7 +373,6 @@ $DB$ càng thấp thì các cụm càng gọn so với khoảng cách giữa ch�
 \label{sec:theory-rules}
 
 \subsection{Các độ đo của luật}
-\vspace{0.5cm}
 Cho tập giao dịch $D$, mỗi giao dịch là một tập mục. Một luật kết hợp~\cite{agrawal} có dạng $A \Rightarrow B$ với $A, B$ là hai tập mục rời nhau. Trong dự án, mỗi giao dịch là tập phim (hoặc thể loại) mà một người dùng chấm từ 4 sao trở lên.
 \[
     \text{supp}(A) = \frac{|\{T \in D : A \subseteq T\}|}{|D|},
@@ -323,37 +384,36 @@ Cho tập giao dịch $D$, mỗi giao dịch là một tập mục. Một luật
 Support cho biết luật phổ biến tới đâu, confidence là xác suất có điều kiện $P(B \mid A)$, còn lift so sánh xác suất đó với xác suất gặp $B$ nói chung. Lift $> 1$ nghĩa là $A$ và $B$ xuất hiện cùng nhau nhiều hơn mức ngẫu nhiên.
 
 \subsection{Thuật toán FP-Growth}
-\vspace{0.5cm}
 Apriori~\cite{apriori} sinh tập ứng viên theo từng mức độ dài và quét lại dữ liệu ở mỗi mức, nên tốn nhiều bộ nhớ khi số mục lớn. FP-Growth~\cite{han} nén toàn bộ giao dịch vào một cây tiền tố (FP-tree) sau hai lần quét, rồi khai phá tập phổ biến bằng cách đệ quy trên các cây điều kiện, không cần sinh tập ứng viên. Với giỏ khoảng 3.500 phim và phải khai phá lặp lại trên từng cụm, đây là lý do dự án chọn FP-Growth (thư viện \code{mlxtend}~\cite{mlxtend}).
 
 \section{Mô hình gợi ý}
 \label{sec:theory-models}
 
 \subsection{Mô hình dựa trên độ phổ biến và độ lệch}
-\vspace{0.5cm}
 \textbf{Baseline.} Dự đoán bằng trung bình toàn cục $\mu$ cộng độ lệch của người dùng và của phim, mỗi độ lệch được co về 0 bằng hệ số làm trơn $\beta$ (dự án dùng $\beta = 10$):
 \[
-    \hat r_{ui} = \mu + b_u + b_i, \qquad b_i = \frac{\sum_{u \in U_i} (r_{ui} - \mu)}{|U_i| + \beta}.
+    \hat r_{ui} = \mu + b_u + b_i, \qquad b_i = \frac{\sum_{u \in U_i} (r_{ui} - \mu)}{|U_i| + \beta}, \qquad b_u = \frac{\sum_{i \in I_u} (r_{ui} - \mu - b_i)}{|I_u| + \beta},
 \]
+với $U_i$ là tập người dùng đã chấm phim $i$ và $I_u$ là tập phim người dùng $u$ đã chấm trên tập train; $b_i$ được tính trước rồi dùng để tính $b_u$.
 
-\textbf{MostPop và ClusterPop.} MostPop xếp phim theo tỷ lệ người dùng thích phim đó (điểm $\geq 4$) trên tập train. ClusterPop tính cùng tỷ lệ này nhưng chỉ trong cụm $c(u)$ của người dùng:
+\textbf{MostPop và ClusterPop.} MostPop xếp phim theo tỷ lệ người dùng thích phim đó (điểm $\geq 4$) trên tập train, $\text{share}_{\text{global}}(i) = |\{v \in U : r_{vi} \geq 4\}| / |U|$. ClusterPop tính cùng tỷ lệ này trong cụm $c(u)$ của người dùng, $\text{share}_{c}(i) = |\{v \in C_{c} : r_{vi} \geq 4\}| / |C_{c}|$, rồi pha với tỷ lệ toàn cục bằng trọng số $w \in [0, 1]$:
 \[
-    \text{score}(u, i) = \frac{|\{v \in C_{c(u)} : r_{vi} \geq 4\}|}{|C_{c(u)}|}.
+    \text{score}(u, i) = w \cdot \text{share}_{c(u)}(i) + (1 - w) \cdot \text{share}_{\text{global}}(i).
 \]
+$w = 0$ trở về MostPop, $w = 1$ chỉ dùng độ phổ biến trong cụm. Giá trị $w$ được chọn trên tập validation (Mục~\ref{sec:models}).
 
 \subsection{Lọc cộng tác theo phim (Item-CF)}
-\vspace{0.5cm}
-Item-CF~\cite{sarwar} giả định người dùng sẽ thích những phim giống các phim họ đã chấm cao. Độ tương đồng giữa hai phim là cosine giữa hai cột của ma trận đánh giá:
+Item-CF~\cite{sarwar} giả định người dùng sẽ thích những phim giống các phim họ đã chấm cao. Dự án dùng độ tương đồng \emph{adjusted cosine}: trước khi tính cosine giữa hai cột của ma trận đánh giá, mỗi điểm được trừ đi điểm trung bình $\bar r_u$ của người dùng, $\tilde r_{ui} = r_{ui} - \bar r_u$, để loại bỏ khác biệt về thói quen chấm điểm (người chấm dễ và người chấm khó):
 \[
-    \text{sim}(i, j) = \frac{\sum_{u} r_{ui} r_{uj}}{\sqrt{\sum_{u} r_{ui}^2} \sqrt{\sum_{u} r_{uj}^2}}.
+    \text{sim}(i, j) = \frac{\sum_{u} \tilde r_{ui}\, \tilde r_{uj}}{\sqrt{\sum_{u} \tilde r_{ui}^2} \sqrt{\sum_{u} \tilde r_{uj}^2}}.
 \]
-Điểm dự đoán là trung bình có trọng số của các điểm người dùng đã chấm trên $N(i)$, tập 20 phim gần $i$ nhất:
+Tập láng giềng $N(i)$ gồm tối đa 20 phim có $\text{sim}(i, j) > 0$ lớn nhất, chỉ xét các cặp phim có ít nhất 2 người dùng cùng chấm. Điểm dự đoán là trung bình có trọng số của các điểm người dùng đã chấm trên những láng giềng nằm trong lịch sử $I_u$ của họ:
 \[
-    \hat r_{ui} = \frac{\sum_{j \in N(i)} \text{sim}(i, j)\, r_{uj}}{\sum_{j \in N(i)} |\text{sim}(i, j)|}.
+    \hat r_{ui} = \frac{\sum_{j \in N(i) \cap I_u} \text{sim}(i, j)\, r_{uj}}{\sum_{j \in N(i) \cap I_u} \text{sim}(i, j)}.
 \]
+Khi $N(i) \cap I_u$ rỗng, mô hình lùi về điểm trung bình của phim; nếu phim chưa có trong train thì dùng điểm trung bình của người dùng, cuối cùng là trung bình toàn cục (\path{src/itemcf.py}).
 
 \subsection{Matrix Factorization}
-\vspace{0.5cm}
 Matrix Factorization~\cite{koren} biểu diễn mỗi người dùng bằng vector ẩn $p_u \in \mathbb{R}^f$ và mỗi phim bằng $q_i \in \mathbb{R}^f$:
 \[
     \hat r_{ui} = \mu + b_u + b_i + p_u^\top q_i .
@@ -378,13 +438,11 @@ tương tự cho $b_i$. Hai biến thể dùng cụm của dự án đều xuấ
 \end{itemize}
 
 \subsection{Neural Collaborative Filtering}
-\vspace{0.5cm}
 NCF~\cite{ncf} thay tích vô hướng $p_u^\top q_i$ bằng một mạng nơ-ron để học tương tác phi tuyến giữa người dùng và phim. Bài báo gốc đề xuất kiến trúc NeuMF, kết hợp hai nhánh GMF (tích từng phần tử của hai embedding) và MLP, huấn luyện bằng hàm mất mát cross-entropy trên phản hồi ngầm (người dùng có tương tác với phim hay không).
 
 Dự án dùng một biến thể đơn giản hơn, phù hợp với dữ liệu điểm tường minh: chỉ giữ nhánh MLP, nối embedding 32 chiều của người dùng và phim rồi đưa qua hai tầng ẩn 128 và 64 nơ-ron (ReLU, dropout 0,2) để dự đoán trực tiếp điểm $\hat r_{ui}$, huấn luyện bằng sai số bình phương trung bình (MSE). Mô hình được cài đặt bằng PyTorch~\cite{pytorch}. Vì không có nhánh GMF và không tối ưu trực tiếp cho xếp hạng, biến thể này không đại diện cho toàn bộ họ mô hình NCF; điểm này được nhắc lại trong phần hạn chế.
 
 \subsection{Đa dạng hóa bằng MMR}
-\vspace{0.5cm}
 Maximal Marginal Relevance~\cite{mmr} chọn lần lượt từng phim vào danh sách $S$, mỗi bước lấy phim cân bằng giữa độ liên quan và độ khác biệt so với các phim đã chọn:
 \[
     i^* = \arg\max_{i \notin S} \left[ \lambda\, \text{rel}(i) - (1 - \lambda) \max_{j \in S} \text{sim}(i, j) \right].
@@ -395,7 +453,6 @@ $\lambda = 1$ giữ nguyên thứ tự theo độ liên quan; $\lambda$ càng nh
 \label{sec:theory-metrics}
 
 \subsection{Độ đo dự đoán điểm}
-\vspace{0.5cm}
 Trên tập test $\mathcal{T}$:
 \[
     \text{RMSE} = \sqrt{\frac{1}{|\mathcal{T}|} \sum_{(u,i) \in \mathcal{T}} (r_{ui} - \hat r_{ui})^2}, \qquad
@@ -403,7 +460,6 @@ Trên tập test $\mathcal{T}$:
 \]
 
 \subsection{Độ đo xếp hạng}
-\vspace{0.5cm}
 Với người dùng $u$, gọi $L_u$ là danh sách top-$K$ được gợi ý và $R_u$ là tập phim liên quan của $u$ trong tập test (điểm $\geq 4$). Đặt $\text{rel}_k = 1$ nếu phim ở vị trí $k$ thuộc $R_u$, ngược lại bằng 0:
 \[
     \text{P@}K = \frac{|L_u \cap R_u|}{K}, \qquad
@@ -415,7 +471,6 @@ Với người dùng $u$, gọi $L_u$ là danh sách top-$K$ được gợi ý v
 NDCG~\cite{jarvelin} thưởng nhiều hơn cho phim liên quan đứng ở đầu danh sách; mẫu số là giá trị của danh sách lý tưởng nên NDCG nằm trong $[0, 1]$. Các độ đo được tính cho từng người dùng rồi lấy trung bình.
 
 \subsection{Độ đo ngoài độ chính xác}
-\vspace{0.5cm}
 \begin{itemize}
     \item \textbf{Coverage:} tỷ lệ phim trong danh mục xuất hiện trong ít nhất một danh sách gợi ý.
     \item \textbf{Diversity} (intra-list diversity, ILD): khoảng cách Jaccard trung bình giữa tập thể loại $G_i$, $G_j$ của mọi cặp phim trong cùng một danh sách, $1 - |G_i \cap G_j| / |G_i \cup G_j|$.
@@ -425,9 +480,20 @@ NDCG~\cite{jarvelin} thưởng nhiều hơn cho phim liên quan đứng ở đ�
 \section{Kiểm định thống kê}
 \label{sec:theory-stats}
 
-Để so sánh hai mô hình A và B, dự án ghép cặp theo người dùng: với mỗi người dùng có hiệu $d_u = \text{NDCG}_A(u) - \text{NDCG}_B(u)$. Kiểm định Wilcoxon signed-rank~\cite{wilcoxon} kiểm tra giả thuyết trung vị của $d_u$ bằng 0 mà không cần giả định phân phối chuẩn. Khoảng tin cậy 95\% của hiệu trung bình được ước lượng bằng bootstrap: lấy mẫu lại người dùng có hoàn lại 1.000 lần và lấy phân vị 2,5\% và 97,5\%.
+\textbf{Chi-square và Cramér's V.} Để kiểm tra hai biến phân loại (ví dụ cụm và giới tính) có độc lập không, kiểm định Chi-square so sánh tần số quan sát $O_{ab}$ trong bảng chéo $r \times c$ với tần số kỳ vọng khi độc lập $E_{ab} = n_{a\cdot} n_{\cdot b} / n$:
+\[
+    \chi^2 = \sum_{a,b} \frac{(O_{ab} - E_{ab})^2}{E_{ab}}, \qquad V = \sqrt{\frac{\chi^2}{n \, (\min(r, c) - 1)}} \in [0, 1].
+\]
+Với $n$ lớn, $p$ rất nhỏ ngay cả khi liên hệ yếu, nên dự án báo cáo thêm Cramér's V làm độ lớn hiệu ứng (khoảng 0,1 là nhỏ, 0,3 là vừa, 0,5 là lớn).
+
+\textbf{So sánh hai mô hình.} Để so sánh hai mô hình A và B, dự án ghép cặp theo người dùng: với mỗi người dùng có hiệu $d_u = \text{NDCG}_A(u) - \text{NDCG}_B(u)$. Kiểm định Wilcoxon signed-rank~\cite{wilcoxon} kiểm tra giả thuyết trung vị của $d_u$ bằng 0 mà không cần giả định phân phối chuẩn. Độ lớn hiệu ứng được đo bằng hệ số rank-biserial ghép cặp $r = (R^+ - R^-)/(R^+ + R^-) \in [-1, 1]$, với $R^+$, $R^-$ là tổng hạng của các hiệu dương và âm. Khoảng tin cậy 95\% của hiệu trung bình được ước lượng bằng bootstrap: lấy mẫu lại người dùng có hoàn lại 1.000 lần và lấy phân vị 2,5\% và 97,5\%.
 
 Vì kiểm định nhiều giả thuyết cùng lúc, các giá trị $p$ được hiệu chỉnh bằng phương pháp Holm~\cite{holm}: sắp xếp $p_{(1)} \leq \dots \leq p_{(m)}$ và bác bỏ lần lượt giả thuyết thứ $j$ khi $p_{(j)} \leq \alpha / (m - j + 1)$, dừng ở giả thuyết đầu tiên không thỏa. Cách này kiểm soát xác suất mắc ít nhất một sai lầm loại I ở mức $\alpha = 0{,}05$.
+
+\section{Biểu diễn văn bản cho danh mục TMDB}
+\label{sec:theory-text}
+
+Phim TMDB không có lịch sử đánh giá chung với MovieLens nên được so khớp bằng văn bản (tên, thể loại, quốc gia, tóm tắt). \textbf{TF-IDF} biểu diễn mỗi phim bằng vector trọng số từ $\text{tf}(t, d) \cdot \log (N / \text{df}(t))$, chỉ khớp được các từ trùng nhau về mặt chữ. \textbf{Multilingual E5}~\cite{e5} là mô hình Transformer đa ngôn ngữ huấn luyện bằng học tương phản, mã hóa mỗi phim thành vector 384 chiều sao cho văn bản cùng nghĩa nằm gần nhau, kể cả khi khác ngôn ngữ. Cả hai đều so sánh bằng cosine; dự án dùng E5 làm mặc định và TF-IDF làm dự phòng (Mục~\ref{sec:backend}).
 
 % ==========================================================
 % CHƯƠNG III: PHÂN TÍCH VÀ TIỀN XỬ LÝ DỮ LIỆU
@@ -439,7 +505,6 @@ Vì kiểm định nhiều giả thuyết cùng lúc, các giá trị $p$ đư�
 \label{sec:data-source}
 
 \subsection{Nguồn gốc và cấu trúc}
-\vspace{0.5cm}
 MovieLens 1M~\cite{movielens} là bộ dữ liệu công khai của GroupLens Research, gồm các đánh giá từ 1 đến 5 sao mà người dùng trang MovieLens đã chấm. Dữ liệu gồm ba bảng: \code{ratings} (người dùng, phim, điểm, thời điểm), \code{movies} (tên phim, năm, danh sách thể loại trong 18 thể loại) và \code{users} (giới tính, nhóm tuổi, nghề nghiệp, mã bưu chính).
 
 \begin{table}[H]
@@ -462,7 +527,6 @@ MovieLens 1M~\cite{movielens} là bộ dữ liệu công khai của GroupLens Re
 \end{table}
 
 \subsection{Chia tập dữ liệu}
-\vspace{0.5cm}
 Toàn bộ thực nghiệm dùng một cách chia cố định \textbf{train / validation / test = 70 / 10 / 20} theo từng người dùng, với seed 42 (\path{src/split.py}). Tập train dùng để học mô hình và dựng hồ sơ cụm; tập validation dùng để tinh chỉnh siêu tham số và dừng sớm; tập test chỉ dùng cho đánh giá cuối. Khi gợi ý cho một người dùng, mọi phim đã xuất hiện trong train và validation đều bị loại, để kết quả đánh giá offline khớp với cách API phục vụ thực tế.
 
 \section{Phân bố đánh giá và thể loại}
@@ -539,7 +603,9 @@ Mỗi người dùng được biểu diễn bằng một vector 18 chiều, mỗ
 \section{Kiểm tra xu hướng phân cụm}
 \label{sec:hopkins}
 
-Trước khi phân cụm, nhóm đo chỉ số Hopkins~\cite{hopkins} (Mục~\ref{sec:theory-clustering}) để kiểm tra dữ liệu có thực sự có cấu trúc cụm hay chỉ phân bố đều. Hopkins gần 0,5 nghĩa là ngẫu nhiên, càng gần 1 càng có xu hướng cụm. Vì hồ sơ L1 nằm trên một đơn hình (các thành phần không âm, tổng bằng 1), điểm so sánh ngẫu nhiên được lấy mẫu ngay trên đơn hình thay vì trong hộp chữ nhật bao quanh. Trên đơn hình, dữ liệu thật đạt $H = 0{,}750$, so với $0{,}688$ của dữ liệu đối chứng đã xáo trộn. Dữ liệu có cấu trúc cụm, nhưng các cụm chỉ tách biệt ở mức nhẹ.
+Trước khi phân cụm, nhóm đo chỉ số Hopkins~\cite{hopkins} (Mục~\ref{sec:theory-clustering}) để kiểm tra dữ liệu có thực sự có cấu trúc cụm hay chỉ phân bố đều. Hopkins gần 0,5 nghĩa là ngẫu nhiên, càng gần 1 càng có xu hướng cụm. Vì hồ sơ L1 nằm trên một đơn hình (các thành phần không âm, tổng bằng 1), điểm so sánh ngẫu nhiên được lấy mẫu ngay trên đơn hình thay vì trong hộp chữ nhật bao quanh. Trên đơn hình, dữ liệu thật đạt $H = 0{,}750$ (trung bình 5 lần lặp, độ lệch chuẩn 0,004), so với $0{,}688$ của dữ liệu đối chứng đã xáo trộn. Dữ liệu có cấu trúc cụm, nhưng các cụm chỉ tách biệt ở mức nhẹ.
+
+Đối chứng đạt $0{,}688$ chứ không phải $0{,}5$ vì nó được tạo bằng cách xáo trộn độc lập từng cột thể loại: cấu trúc cụm bị phá vỡ nhưng phân phối biên rất lệch được giữ nguyên (đa số người dùng có tỷ trọng gần 0 ở nhiều thể loại), nên điểm vẫn dồn về các mặt và góc của đơn hình, trong khi điểm ngẫu nhiên Dirichlet$(1, \dots, 1)$ trải đều cả phần trong. Vì vậy mức so sánh công bằng là đối chứng xáo trộn chứ không phải 0,5; lấy mẫu trong hộp chữ nhật cho cùng kết luận (0,934 so với 0,888).
 
 \section{Chọn số cụm}
 \label{sec:k-selection}
@@ -573,12 +639,14 @@ Trước khi phân cụm, nhóm đo chỉ số Hopkins~\cite{hopkins} (Mục~\re
 
 Silhouette cao nhất ở $k = 2$ và $k = 3$, nhưng hai cụm đó chỉ tách người dùng thành các nhóm rất rộng, khó dùng để gợi ý. Nhóm chọn $k = 5$ vì Davies-Bouldin thấp nhất (1,420) và silhouette nhích lên so với $k = 4$. Quan trọng hơn, $k = 5$ là mức nhỏ nhất làm xuất hiện một cụm Horror riêng (104 người dùng), một nhóm khán giả có gu rất khác biệt mà các $k$ nhỏ hơn hòa vào cụm khác.
 
-Bảng~\ref{tab:k-selection} cũng cho thấy một vấn đề: với \code{n\_init = 10}, ARI giữa 10 lần chạy ở $k = 5$ chỉ đạt 0,755, vì một số seed rơi vào cực trị địa phương không có cụm Horror. Khi tăng lên \code{n\_init = 50}, ARI trung bình đạt 0,998 và cả 10/10 seed đều tìm thấy cụm Horror. Pipeline vì vậy dùng \code{n\_init = 50}.
+Bảng~\ref{tab:k-selection} cũng cho thấy một vấn đề: với \code{n\_init = 10}, ARI giữa 10 lần chạy ở $k = 5$ chỉ đạt 0,755, vì một số seed rơi vào cực trị địa phương không có cụm Horror. Pipeline chính (\path{src/train.py}) dùng \code{n\_init = 10} với ba seed mô hình 0, 1, 2; cả ba seed này đều hội tụ về cùng nghiệm có cụm Horror 104 người dùng (silhouette 0,191). Thí nghiệm kiểm tra ổn định trong \path{notebooks/02_clustering.ipynb} cho thấy khi tăng lên \code{n\_init = 50}, ARI trung bình giữa 10 seed đạt 0,998 và cả 10/10 seed đều tìm thấy cụm Horror; phân tích độ nhạy (\path{src/cluster_sensitivity.py}, Mục~\ref{sec:sensitivity}) chạy lại với \code{n\_init = 50} cũng giữ nguyên kết luận H1--H3. Như vậy nghiệm dùng trong pipeline chính là nghiệm ổn định, không phải cực trị địa phương.
 
 \section{So sánh thuật toán và cách biểu diễn}
 \label{sec:algorithm-comparison}
 
 Nhóm đối chiếu K-Means~\cite{macqueen} với Gaussian Mixture Model (GMM) và Agglomerative clustering cùng $k = 5$. K-Means có silhouette tốt nhất (0,191 so với 0,047 của GMM) và ổn định nhất khi lấy mẫu con 80\% (ARI 0,699 so với 0,434 và 0,321). Mức độ đồng thuận giữa các thuật toán thấp (ARI K-Means -- Agglomerative 0,262, K-Means -- GMM 0,159), một lần nữa cho thấy ranh giới giữa các cụm không sắc nét. DBSCAN cũng được thử nhưng ở mọi mức \code{eps} hợp lý hoặc gán phần lớn điểm vào nhiễu, hoặc gộp gần hết vào một cụm, nên không phù hợp.
+
+Về thước đo khoảng cách, trên mẫu 1.200 người dùng, cosine có tương quan thứ bậc Spearman $\rho = 0{,}943$ với Euclid trên hồ sơ L1, Pearson đạt $0{,}855$, còn Jaccard trên vector nhị phân (thể loại chiếm $\geq 5\%$) chỉ $0{,}551$. Euclid và cosine gần như cho cùng thứ tự láng giềng, nên dùng Euclid của K-Means không mất thông tin; Jaccard bỏ qua tỷ trọng thể loại nên không phù hợp.
 
 Về biểu diễn, chuẩn hóa Z-score trên số lượt thô cho silhouette cao hơn (0,321) nhưng các cụm khi đó phản ánh mức độ hoạt động (tỷ lệ hoạt động giữa cụm lớn nhất và nhỏ nhất là 14,8 lần) chứ không phản ánh gu. Hồ sơ L1 giữ tỷ lệ này ở 2,1 lần nên được giữ lại.
 
@@ -606,16 +674,16 @@ Về biểu diễn, chuẩn hóa Z-score trên số lượt thô cho silhouette 
 \begin{figure}[H]
     \centering
     \includegraphics[width=0.78\textwidth]{pca_clusters.pdf}
-    \caption{Người dùng trên mặt phẳng PCA 2D, tô màu theo cụm}
+    \caption{Người dùng trên mặt phẳng PCA 2D, tô màu theo cụm (mẫu phân tầng 744 người dùng)}
     \label{fig:pca}
 \end{figure}
 
-Năm cụm có ý nghĩa rõ ràng: một nhóm thích phim hành động -- khoa học viễn tưởng, một nhóm nhỏ thích phim kinh dị, một nhóm lớn xem đa dạng, và hai nhóm nghiêng về hài -- lãng mạn và chính kịch. Trên PCA 2D (Hình~\ref{fig:pca}), các cụm chiếm những vùng khác nhau nhưng chồng lấn ở biên, khớp với chỉ số Hopkins và silhouette ở mức vừa phải.
+Năm cụm có ý nghĩa rõ ràng: một nhóm thích phim hành động -- khoa học viễn tưởng, một nhóm nhỏ thích phim kinh dị, một nhóm lớn xem đa dạng, và hai nhóm nghiêng về hài -- lãng mạn và chính kịch. Trên PCA 2D (Hình~\ref{fig:pca}), các cụm chiếm những vùng khác nhau nhưng chồng lấn ở biên, khớp với chỉ số Hopkins và silhouette ở mức vừa phải. PCA được khớp trên toàn bộ 6.040 người dùng (PC1, PC2 giữ 35,4\% và 24,4\% phương sai); để cụm lớn không lấn át, hình chỉ vẽ mẫu phân tầng tối đa 160 người mỗi cụm (cụm Horror đủ 104 người), tổng 744 người dùng.
 
 \textbf{Kết luận RQ1:} dữ liệu có cấu trúc cụm theo thể loại, các cụm diễn giải được và liên hệ có ý nghĩa với nhân khẩu học, nhưng độ tách biệt giữa các cụm chỉ ở mức yếu đến trung bình.
 
 % ==========================================================
-% CHƯƠNG IV: LUẬT KẾT HỢP
+% CHƯƠNG V: LUẬT KẾT HỢP
 % ==========================================================
 \chapter{KHAI PHÁ LUẬT KẾT HỢP (RQ2)}
 \label{chap:rules}
@@ -693,7 +761,7 @@ Cần lưu ý cụm Horror chỉ có 104 người dùng, nên support 0,05 tươ
 \textbf{Kết luận RQ2:} mỗi cụm có những mẫu đồng sở thích riêng mà luật toàn cục bỏ sót; tuy nhiên với cụm nhỏ, luật có Lift cao cần được lọc thêm theo số người ủng hộ.
 
 % ==========================================================
-% CHƯƠNG V: MÔ HÌNH GỢI Ý VÀ ĐÁNH GIÁ
+% CHƯƠNG VI: MÔ HÌNH GỢI Ý VÀ ĐÁNH GIÁ
 % ==========================================================
 \chapter{MÔ HÌNH GỢI Ý VÀ ĐÁNH GIÁ (RQ3)}
 \label{chap:recsys}
@@ -701,7 +769,7 @@ Cần lưu ý cụm Horror chỉ có 104 người dùng, nên support 0,05 tươ
 \section{Các mô hình so sánh}
 \label{sec:models}
 
-Dự án so sánh tám mô hình, chia thành ba nhóm (Bảng~\ref{tab:models}). Các mô hình có dùng cụm đều dùng cùng phân cụm K-Means $k = 5$ của Chương~\ref{chap:clustering}.
+Dự án so sánh tám mô hình, chia thành hai nhóm: không dùng cụm và dùng cụm (Bảng~\ref{tab:models}). Các mô hình có dùng cụm đều dùng cùng phân cụm K-Means $k = 5$ của Chương~\ref{chap:clustering}.
 
 \begin{table}[H]
     \centering
@@ -715,19 +783,28 @@ Dự án so sánh tám mô hình, chia thành ba nhóm (Bảng~\ref{tab:models})
         \multicolumn{2}{l}{\emph{Không dùng cụm}} \\
         Baseline & Trung bình toàn cục cộng độ lệch người dùng và độ lệch phim. \\
         MostPop & Xếp phim theo số người dùng thích (điểm $\geq 4$) trên tập train. \\
-        Item-CF~\cite{sarwar} & Lọc cộng tác theo phim, độ tương đồng cosine giữa các phim. \\
+        Item-CF~\cite{sarwar} & Lọc cộng tác theo phim, độ tương đồng adjusted cosine, 20 láng giềng, tối thiểu 2 người dùng chung. \\
         Global MF~\cite{koren} & Matrix Factorization học bằng SGD trên toàn bộ người dùng. \\
         NCF~\cite{ncf} & Biến thể NCF chỉ có nhánh MLP (PyTorch~\cite{pytorch}), embedding 32 chiều, MLP 128--64, học bằng MSE trên điểm. \\
         \midrule
         \multicolumn{2}{l}{\emph{Dùng cụm}} \\
-        Cluster-Aware MF & Huấn luyện một MF riêng cho mỗi cụm, dừng sớm theo validation của cụm. \\
+        Cluster-Aware MF & Huấn luyện một MF riêng cho mỗi cụm, dừng sớm theo RMSE validation của cụm. \\
         ClusterBias MF & MF chung, thêm một độ lệch phim theo từng cụm (hệ số phạt $\lambda_c = 2$). \\
-        ClusterPop & Xếp phim theo tỷ lệ người dùng trong cùng cụm thích phim đó. \\
+        ClusterPop & Xếp phim theo tỷ lệ người dùng trong cùng cụm thích phim đó ($w = 1$). \\
         \bottomrule
     \end{tabularx}
 \end{table}
 
-Siêu tham số được tinh chỉnh trên tập validation theo NDCG@10 (\path{src/tune_mf.py}, \path{src/tune_cluster.py}). Global MF dùng 16 nhân tố ẩn, \code{lr = 0,01}, \code{reg = 0,005}, 14 epoch; Cluster-Aware MF dùng 32 nhân tố, \code{lr = 0,005}, tối đa 60 epoch với \code{patience = 3}. NCF huấn luyện trên GPU với batch 4.096, dropout 0,2, khoảng 12 giây mỗi seed.
+Siêu tham số được chọn trên tập validation theo NDCG@10 trung bình qua ba seed (\path{src/tune_mf.py}, \path{src/tune_cluster.py}); trong lúc tìm kiếm, MF dừng sớm theo RMSE validation với \code{patience = 3}. Cấu hình cuối cùng:
+\begin{itemize}
+    \item \textbf{Global MF:} 16 nhân tố ẩn, \code{lr = 0.01}, \code{reg = 0.005}, 14 epoch (trung bình số epoch dừng sớm của ba seed: 13, 15, 14).
+    \item \textbf{Cluster-Aware MF:} 32 nhân tố, \code{lr = 0.005}, \code{reg = 0.005}, tối đa 60 epoch, dừng sớm riêng cho từng cụm (thực tế 16--20 epoch).
+    \item \textbf{ClusterBias MF:} dùng lại cấu hình nền của Global MF (16 nhân tố, \code{lr = 0.01}, \code{reg = 0.005}, 14 epoch) và hệ số phạt độ lệch cụm $\lambda_c = 2{,}0$, chọn từ lưới $\{0{,}005; 0{,}02; 0{,}05; 0{,}1; 0{,}5; 2{,}0\}$.
+    \item \textbf{ClusterPop:} $w$ chọn từ $\{0; 0{,}25; 0{,}5; 0{,}75; 1\}$; $w = 1$ cho NDCG@10 validation cao nhất, tức chỉ dùng độ phổ biến trong cụm.
+    \item \textbf{Item-CF:} 20 láng giềng, tối thiểu 2 người dùng chấm chung (cố định, không tinh chỉnh).
+    \item \textbf{NCF:} embedding 32 chiều, MLP 128--64, dropout 0,2, Adam với \code{lr = 0.001}, \code{weight\_decay = 1e-4}, batch 4.096, 25 epoch; huấn luyện trên GPU khoảng 12 giây mỗi seed.
+\end{itemize}
+Cần lưu ý hai giá trị được chọn nằm ở biên lưới tìm kiếm: \code{reg = 0.005} là giá trị nhỏ nhất của lưới MF và $\lambda_c = 2{,}0$ là giá trị lớn nhất của lưới ClusterBias MF (\path{models/artifacts/tuning.json} ghi nhận cảnh báo \code{edge\_of\_grid}). Mở rộng lưới có thể tìm được cấu hình tốt hơn một chút; tuy vậy với $\lambda_c$ lớn, độ lệch cụm bị phạt mạnh và ClusterBias MF tiến về Global MF, nên kết luận H2 (không khác biệt) khó thay đổi.
 
 \section{Quy trình đánh giá}
 \label{sec:protocol}
@@ -747,24 +824,30 @@ Siêu tham số được tinh chỉnh trên tập validation theo NDCG@10 (\path
 
 \begin{table}[H]
     \centering
-    \caption{Kết quả 8 mô hình trên tập test (trung bình 3 seed, 6.017 người dùng)}
+    \caption{Kết quả 8 mô hình trên tập test (trung bình $\pm$ độ lệch chuẩn qua 3 seed, 6.017 người dùng)}
     \label{tab:overall}
     \small
-    \setlength{\tabcolsep}{4pt}
+    \setlength{\tabcolsep}{3.5pt}
+    \renewcommand{\arraystretch}{1.05}
     \begin{tabular}{lrrrrrrrr}
         \toprule
         Mô hình & RMSE & MAE & P@10 & R@10 & NDCG@10 & Coverage & Diversity & Novelty \\
         \midrule
-        Baseline & 0,9074 & 0,7184 & 0,0616 & 0,0358 & 0,0727 & 1,9\% & 0,882 & 3,11 \\
-        MostPop & -- & -- & 0,1529 & 0,0921 & 0,1784 & 1,7\% & 0,782 & 1,76 \\
-        Item-CF & 0,9727 & 0,7340 & 0,0274 & 0,0260 & 0,0342 & \textbf{86,9\%} & 0,758 & \textbf{4,57} \\
-        Global MF & \textbf{0,8809} & \textbf{0,6875} & 0,0833 & 0,0452 & 0,0971 & 19,1\% & 0,811 & 3,71 \\
-        NCF & 0,8963 & 0,7102 & 0,0455 & 0,0263 & 0,0499 & 2,4\% & 0,848 & 3,76 \\
-        Cluster-Aware MF & 0,9044 & 0,7115 & 0,0766 & 0,0421 & 0,0885 & 13,9\% & 0,830 & 3,33 \\
-        ClusterBias MF & 0,8819 & 0,6883 & 0,0831 & 0,0447 & 0,0966 & 19,7\% & 0,809 & 3,76 \\
-        ClusterPop & -- & -- & \textbf{0,1777} & \textbf{0,1126} & \textbf{0,2161} & 4,5\% & 0,711 & 1,95 \\
+        Baseline & \msd{0{,}9074}{0} & \msd{0{,}7184}{0} & \msd{0{,}0616}{0} & \msd{0{,}0358}{0} & \msd{0{,}0727}{0} & \msd{1{,}9\%}{0} & \msd{0{,}882}{0} & \msd{3{,}11}{0} \\
+        MostPop & --$^{*}$ & --$^{*}$ & \msd{0{,}1529}{0} & \msd{0{,}0921}{0} & \msd{0{,}1784}{0} & \msd{1{,}7\%}{0} & \msd{0{,}782}{0} & \msd{1{,}76}{0} \\
+        Item-CF & \msd{0{,}9727}{0} & \msd{0{,}7340}{0} & \msd{0{,}0274}{0} & \msd{0{,}0260}{0} & \msd{0{,}0342}{0} & \msd{\textbf{86{,}9\%}}{0} & \msd{0{,}758}{0} & \msd{\textbf{4{,}57}}{0} \\
+        Global MF & \msd{\textbf{0{,}8809}}{0{,}0012} & \msd{\textbf{0{,}6875}}{0{,}0010} & \msd{0{,}0833}{0{,}0033} & \msd{0{,}0452}{0{,}0028} & \msd{0{,}0971}{0{,}0050} & \msd{19{,}1\%}{0{,}4} & \msd{0{,}811}{0{,}006} & \msd{3{,}71}{0{,}09} \\
+        NCF & \msd{0{,}8963}{0{,}0022} & \msd{0{,}7102}{0{,}0030} & \msd{0{,}0455}{0{,}0047} & \msd{0{,}0263}{0{,}0040} & \msd{0{,}0499}{0{,}0065} & \msd{2{,}4\%}{0{,}1} & \msd{0{,}848}{0{,}041} & \msd{3{,}76}{0{,}19} \\
+        Cluster-Aware MF & \msd{0{,}9044}{0{,}0008} & \msd{0{,}7115}{0{,}0008} & \msd{0{,}0766}{0{,}0011} & \msd{0{,}0421}{0{,}0003} & \msd{0{,}0885}{0{,}0020} & \msd{13{,}9\%}{0{,}6} & \msd{0{,}830}{0{,}002} & \msd{3{,}33}{0{,}02} \\
+        ClusterBias MF & \msd{0{,}8819}{0{,}0012} & \msd{0{,}6883}{0{,}0011} & \msd{0{,}0831}{0{,}0030} & \msd{0{,}0447}{0{,}0027} & \msd{0{,}0966}{0{,}0047} & \msd{19{,}7\%}{0{,}7} & \msd{0{,}809}{0{,}009} & \msd{3{,}76}{0{,}08} \\
+        ClusterPop & --$^{*}$ & --$^{*}$ & \msd{\textbf{0{,}1777}}{0{,}0001} & \msd{\textbf{0{,}1126}}{0{,}0001} & \msd{\textbf{0{,}2161}}{0{,}0001} & \msd{4{,}5\%}{0} & \msd{0{,}711}{0{,}001} & \msd{1{,}95}{0} \\
         \bottomrule
     \end{tabular}
+
+    \vspace{2pt}
+    \begin{minipage}{\textwidth}
+    \footnotesize $^{*}$ MostPop và ClusterPop là mô hình xếp hạng, không dự đoán điểm, nên không xét RMSE/MAE. Tab so sánh mô hình trên giao diện (Hình~\ref{fig:demo-models}) vẫn hiển thị RMSE 0,9771 và MAE 0,7802 cho hai mô hình này: đó là sai số tham chiếu khi dự đoán bằng điểm trung bình của phim, không phải chất lượng xếp hạng. Baseline, MostPop và Item-CF là mô hình tất định nên độ lệch chuẩn bằng 0.
+    \end{minipage}
 \end{table}
 
 \begin{figure}[H]
@@ -774,11 +857,12 @@ Siêu tham số được tinh chỉnh trên tập validation theo NDCG@10 (\path
     \label{fig:model-comparison}
 \end{figure}
 
-Bảng~\ref{tab:overall} cho thấy ba điểm chính:
+Bảng~\ref{tab:overall} cho thấy bốn điểm chính:
 \begin{itemize}
-    \item \textbf{Global MF dự đoán điểm tốt nhất} (RMSE 0,8809), nhưng RMSE thấp không đồng nghĩa với xếp hạng tốt: NDCG@10 của nó chỉ bằng khoảng một nửa MostPop.
+    \item \textbf{Global MF dự đoán điểm tốt nhất} (RMSE 0,8809), nhưng RMSE thấp không đồng nghĩa với xếp hạng tốt: NDCG@10 của nó chỉ bằng khoảng một nửa MostPop. Nguyên nhân là MF và NCF được huấn luyện bằng hàm mất mát MSE theo từng điểm (pointwise) trên những cặp (người dùng, phim) \emph{đã có} đánh giá, không có mẫu âm. Mô hình học dự đoán đúng điểm cho phim người dùng đã chọn xem, nhưng khi xếp hạng trên toàn bộ khoảng 3.600 phim chưa xem, chỉ cần vài phim ít người xem được dự đoán điểm cao bất thường là đủ chiếm chỗ trong top-10, trong khi phim phổ biến mà người dùng thực sự sẽ xem lại bị đẩy xuống. RMSE không phạt lỗi này vì tập test chỉ chứa các phim người dùng đã xem.
     \item \textbf{Độ phổ biến là đối thủ rất mạnh} trên MovieLens 1M. MostPop vượt mọi mô hình lọc cộng tác về P@10, R@10 và NDCG@10, đúng như hiện tượng đuôi dài ở Chương~\ref{chap:data}.
     \item \textbf{ClusterPop tốt nhất về xếp hạng} (NDCG@10 0,2161), cao hơn MostPop 21\% mà vẫn đơn giản. Đổi lại, các mô hình dựa trên độ phổ biến có Coverage và Novelty thấp; Item-CF thì ngược lại, phủ 86,9\% danh mục nhưng độ chính xác thấp nhất.
+    \item \textbf{Vì sao Item-CF có Coverage và Novelty cao nhưng NDCG@10 thấp nhất.} Điểm dự đoán của Item-CF là trung bình có trọng số các điểm người dùng đã chấm trên láng giềng của phim, không có hệ số co (shrinkage) theo số người dùng chung. Với phim ít người xem, chỉ cần 2 người dùng chung là đủ thành láng giềng, độ tương đồng tính trên vài người nên dễ rất cao; nếu láng giềng duy nhất trùng lịch sử là một phim người dùng chấm 5 sao thì điểm dự đoán bằng đúng 5,0. Nhiều phim đuôi dài vì vậy cùng đạt điểm gần tối đa và chiếm top-10, làm Coverage (86,9\%) và Novelty (4,57) tăng nhưng hiếm khi trùng phim người dùng thực sự thích trong tập test.
 \end{itemize}
 
 \section{Kiểm định các giả thuyết}
@@ -788,19 +872,24 @@ Bảng~\ref{tab:overall} cho thấy ba điểm chính:
     \centering
     \caption{Kết quả kiểm định H1--H5 trên NDCG@10 (hiệu = mô hình $-$ tham chiếu)}
     \label{tab:hypothesis-results}
-    \small
-    \setlength{\tabcolsep}{4pt}
-    \begin{tabularx}{\textwidth}{l X r c c}
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabularx}{\textwidth}{l X r c r r l}
         \toprule
-        ID & So sánh & Hiệu & KTC 95\% & Kết luận \\
+        ID & So sánh & Hiệu & KTC 95\% & $p_{\text{Holm}}$ & $r$ & Kết luận \\
         \midrule
-        H1 & Cluster-Aware MF $-$ Global MF & $-0{,}0086$ & $[-0{,}011; -0{,}006]$ & Ủng hộ \\
-        H2 & ClusterBias MF $-$ Global MF & $-0{,}0005$ & $[-0{,}001; 0{,}000]$ & Không khác biệt \\
-        H3 & ClusterPop $-$ MostPop & $+0{,}0377$ & $[+0{,}035; +0{,}041]$ & Ủng hộ \\
-        H4 & Phim mới: hồ sơ cụm $-$ hồ sơ toàn cục & $+0{,}0437$ & $[+0{,}038; +0{,}050]$ & Ủng hộ \\
-        H5 & User mới ($n=5$): hồ sơ cụm $-$ hồ sơ cá nhân & $-0{,}0186$ & $[-0{,}024; -0{,}013]$ & Bác bỏ \\
+        H1 & Cluster-Aware MF $-$ Global MF & $-0{,}0086$ & $[-0{,}0109; -0{,}0063]$ & $3{,}1\cdot10^{-10}$ & $-0{,}122$ & Ủng hộ (kém hơn) \\
+        H2 & ClusterBias MF $-$ Global MF & $-0{,}0005$ & $[-0{,}0010; +0{,}00003]$ & $0{,}929$ & $-0{,}025$ & Không khác biệt \\
+        H3 & ClusterPop $-$ MostPop & $+0{,}0377$ & $[+0{,}0348; +0{,}0407]$ & $2{,}1\cdot10^{-113}$ & $0{,}429$ & Ủng hộ \\
+        H4 & Phim mới: hồ sơ cụm $-$ hồ sơ toàn cục & $+0{,}0437$ & $[+0{,}0380; +0{,}0499]$ & $2{,}5\cdot10^{-44}$ & $0{,}881$ & Ủng hộ \\
+        H5 & User mới ($n=5$): hồ sơ cụm $-$ hồ sơ cá nhân & $-0{,}0186$ & $[-0{,}0244; -0{,}0128]$ & $1{,}5\cdot10^{-7}$ & $-0{,}222$ & Bác bỏ \\
         \bottomrule
     \end{tabularx}
+
+    \vspace{2pt}
+    \begin{minipage}{\textwidth}
+    \footnotesize $r$: hệ số rank-biserial ghép cặp. H1 được phát biểu theo chiều ``tách cụm \emph{kém hơn}'', nên hiệu âm có ý nghĩa là \emph{ủng hộ} H1; ngược lại H5 dự đoán hồ sơ cụm \emph{tốt hơn}, nên hiệu âm có ý nghĩa là \emph{bác bỏ} H5. $p_{\text{Holm}}$ được hiệu chỉnh trong từng nhóm so sánh (cùng mô hình tham chiếu, mọi độ đo).
+    \end{minipage}
 \end{table}
 
 Tất cả các khác biệt trong Bảng~\ref{tab:hypothesis-results}, trừ H2, đều có ý nghĩa sau hiệu chỉnh Holm ($p_{\text{Holm}} < 10^{-6}$). Kết quả gợi ý một cách dùng cụm rõ ràng:
@@ -815,7 +904,6 @@ Tất cả các khác biệt trong Bảng~\ref{tab:hypothesis-results}, trừ H2
 \label{sec:who-benefits}
 
 \subsection{Theo cụm người dùng}
-\vspace{0.5cm}
 \begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]{by_cluster_ndcg.pdf}
@@ -828,7 +916,6 @@ Tách kết quả theo cụm cho thấy H1 không đúng với mọi nhóm. Vớ
 ClusterPop vượt MostPop ở 4/5 cụm, mạnh nhất cũng ở cụm Horror (0,2496 so với 0,0505). Riêng cụm Đa thể loại, gu gần với số đông nên độ phổ biến trong cụm gần như trùng với độ phổ biến toàn cục (khác biệt $-0{,}0015$, không ý nghĩa).
 
 \subsection{Theo mức độ hoạt động}
-\vspace{0.5cm}
 \begin{figure}[H]
     \centering
     \includegraphics[width=\textwidth]{by_activity_ndcg.pdf}
@@ -842,7 +929,6 @@ Người dùng được chia ba nhóm bằng nhau theo số lượt đánh giá 
 \label{sec:cold-start}
 
 \subsection{Người dùng mới (H5)}
-\vspace{0.5cm}
 Để mô phỏng người dùng mới, 1.715 người dùng được tách khỏi dữ liệu huấn luyện, chia đôi thành tập tinh chỉnh (857) và tập báo cáo (858). Mỗi người dùng ``chọn'' $n \in \{3, 5, 10\}$ phim yêu thích, hệ thống dựng hồ sơ thể loại rồi gợi ý top-10. Điểm của một phim là
 \[
     \text{score} = \alpha \cdot \cos(\text{hồ sơ}, \text{thể loại phim}) + (1 - \alpha) \cdot \text{độ phổ biến chuẩn hóa},
@@ -877,7 +963,6 @@ với $\alpha$ được chọn trên tập tinh chỉnh.
 Hồ sơ cá nhân luôn tốt hơn hồ sơ cụm có ý nghĩa thống kê, nên H5 bị bác bỏ: chỉ cần ba phim, gu riêng của người dùng đã chứa nhiều thông tin hơn gu trung bình của cụm. Trộn hai hồ sơ không cải thiện thêm (khác biệt với hồ sơ cá nhân không có ý nghĩa). Tuy vậy, cụm vẫn có ích ở dạng độ phổ biến: ``phổ biến trong cụm'' tốt hơn MostPop ở mọi $n$ (+0,029 đến +0,056).
 
 \subsection{Phim mới (H4)}
-\vspace{0.5cm}
 Thí nghiệm phim mới mô phỏng 156 phim phát hành năm 2000 chưa có lượt đánh giá nào trong train. Hệ thống chỉ biết thể loại của các phim này, nên phải gợi ý dựa trên hồ sơ thể loại.
 
 \begin{figure}[H]
@@ -920,7 +1005,7 @@ Với ClusterPop, giảm $\lambda$ từ 1,00 xuống 0,75 làm độ đa dạng 
 \textbf{Kết luận RQ3:} không nên dùng cụm để tách cứng mô hình. Cụm có giá trị khi làm tín hiệu bổ sung: độ phổ biến trong cụm, hồ sơ cụm cho phim mới, và mô hình riêng cho nhóm khán giả thiểu số như cụm Horror.
 
 % ==========================================================
-% CHƯƠNG VI: TRIỂN KHAI HỆ THỐNG
+% CHƯƠNG VII: TRIỂN KHAI HỆ THỐNG
 % ==========================================================
 \chapter{TRIỂN KHAI HỆ THỐNG}
 \label{chap:demo}
@@ -950,7 +1035,7 @@ Với ClusterPop, giảm $\lambda$ từ 1,00 xuống 0,75 làm độ đa dạng 
     \label{fig:architecture}
 \end{figure}
 
-Backend nạp mọi artifact một lần khi khởi động, nên mỗi yêu cầu gợi ý chỉ cần tính điểm và xếp hạng trên dữ liệu đã có trong bộ nhớ. Frontend gọi backend qua biến môi trường \code{NEXT\_PUBLIC\_API\_URL} (mặc định \url{http://127.0.0.1:8000}). Font chữ được tự lưu trữ trong ứng dụng để bản build chạy được hoàn toàn offline.
+Backend nạp mọi artifact một lần khi khởi động, nên mỗi yêu cầu gợi ý chỉ cần tính điểm và xếp hạng trên dữ liệu đã có trong bộ nhớ. Frontend gọi backend qua biến môi trường \code{NEXT\_PUBLIC\_API\_URL} (mặc định \texttt{http://127.0.0.1:8000}). Font chữ được tự lưu trữ trong ứng dụng để bản build chạy được hoàn toàn offline.
 
 \section{Backend FastAPI}
 \label{sec:backend}
@@ -958,7 +1043,7 @@ Backend nạp mọi artifact một lần khi khởi động, nên mỗi yêu c�
 \begin{table}[H]
     \centering
     \small
-    \caption{Các endpoint chính của backend}
+    \caption{Các endpoint của backend}
     \label{tab:api-endpoints}
     \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{1.3cm} >{\raggedright\arraybackslash}p{5.6cm} X}
         \toprule
@@ -969,6 +1054,7 @@ Backend nạp mọi artifact một lần khi khởi động, nên mỗi yêu c�
         GET & \code{/stats/eda} & Thống kê khám phá dữ liệu cho tab 1. \\
         GET & \code{/clusters}, \code{/users/\{id\}/cluster} & Hồ sơ cụm, PCA và cụm của một người dùng. \\
         GET & \code{/rules} & Luật kết hợp toàn cục hoặc theo cụm, lọc theo Lift và Support. \\
+        GET & \code{/users/\{id\}/history} & Lịch sử đánh giá của người dùng mẫu (tab \emph{Người dùng mẫu}). \\
         GET & \code{/users/\{id\}/recommendations} & Gợi ý cho người dùng có sẵn, chọn được mô hình, có phân trang. \\
         POST & \code{/recommend/cold-start} & Gợi ý cho người dùng mới từ danh sách phim yêu thích. \\
         GET & \code{/recommend/new-releases} & Gợi ý phim Việt và phim chiếu rạp từ danh mục TMDB. \\
@@ -978,17 +1064,25 @@ Backend nạp mọi artifact một lần khi khởi động, nên mỗi yêu c�
 \end{table}
 
 \subsection{Gợi ý cho người dùng mới}
-\vspace{0.5cm}
-Khi người dùng chọn một vài phim yêu thích, backend dựng hồ sơ thể loại L1, dùng mô hình K-Means đã huấn luyện để gán cụm, rồi kết hợp nhiều tín hiệu: độ tương đồng thể loại, độ phổ biến trong cụm, nhân tố ẩn của MF và luật kết hợp. Mỗi phim gợi ý đi kèm lý do, ví dụ luật ``Matrix $\Rightarrow$ Star Wars IV (Lift 1,55)''. Nếu người dùng chọn phim có gu rất khác nhau, danh sách được chia suất theo từng nhóm phim để không nhóm nào bị lấn át.
+Khi người dùng chọn một vài phim yêu thích, backend dựng hồ sơ thể loại L1, dùng mô hình K-Means đã huấn luyện để gán cụm $c$, rồi pha hồ sơ cá nhân với tâm cụm: $x_{\text{target}} = 0{,}8\, x_u + 0{,}2\, \mu_c$ (có trọng số IDF theo thể loại). Với chế độ mặc định (mô hình cụm), điểm của một phim ứng viên $i$ là
+\[
+    \text{score}(i) = 0{,}38\, \text{genre}(i) + 0{,}27\, \text{latent}(i) + 0{,}18\, \text{quality}(i) + 0{,}17\, \text{pop}_c(i) + \text{rule}(i) - \text{penalty}(i),
+\]
+trong đó $\text{genre}$ là cosine giữa $x_{\text{target}}$ và thể loại phim, $\text{latent}$ là độ tương đồng nhân tố ẩn MF với các phim đã chọn, $\text{quality}$ là điểm dự đoán chuẩn hóa về $[0, 1]$, $\text{pop}_c$ là độ phổ biến trong cụm. Phim là hệ quả của một luật kết hợp có vế trái nằm trong các phim đã chọn được cộng $\text{rule}(i) = 0{,}04 \cdot \min(1, (\text{Lift} - 1)/3)$, ưu tiên luật của cụm rồi mới tới luật toàn cục; phim Horror bị trừ 0,18 nếu gu người dùng không có Horror (0,08 nếu gu có Thriller/Mystery). Mỗi phim gợi ý đi kèm lý do. Ví dụ khi chọn \emph{Matrix (1999)}, người dùng được gán Cụm \#0 (Action/Sci-Fi); cụm này không có luật riêng bắt đầu từ \emph{Matrix}, nên hệ thống dùng luật toàn cục ``Matrix $\Rightarrow$ Terminator 2 (Lift 1,92)'' (Hình~\ref{fig:demo-recommend}). Nếu người dùng chọn phim có gu rất khác nhau, danh sách được chia suất theo từng nhóm phim để không nhóm nào bị lấn át.
 
 \subsection{Gợi ý phim Việt và phim chiếu rạp}
-\vspace{0.5cm}
-Danh mục TMDB gồm 1.873 phim. Mỗi phim được mã hóa trước thành vector ngữ nghĩa bằng mô hình đa ngôn ngữ \code{intfloat/multilingual-e5-small}~\cite{e5} và lưu trong \path{vn_embeddings.npy}; nếu thiếu tệp này hệ thống tự chuyển sang TF-IDF. Khi gợi ý, backend so khớp vector của các phim người dùng thích với danh mục, rồi xếp lại bằng MMR. Danh sách giữ thứ tự ưu tiên theo trạng thái phát hành (đang chiếu, sắp chiếu) và lọc được theo \emph{Tất cả, Đang chiếu, Sắp chiếu, Phim Việt}.
+Danh mục TMDB gồm 1.873 phim. Mỗi phim được mã hóa trước thành vector ngữ nghĩa bằng mô hình đa ngôn ngữ \code{intfloat/multilingual-e5-small}~\cite{e5} và lưu trong \path{vn_embeddings.npy}; nếu thiếu tệp này hệ thống tự chuyển sang TF-IDF (Mục~\ref{sec:theory-text}). Khi nạp, các vector được trừ vector trung bình của danh mục (mean-centering) để giảm thành phần chung mà mọi phim đều có. Khi gợi ý, độ tương đồng ngữ nghĩa với các phim người dùng thích kết hợp trung bình và cực đại, $\text{sem}(i) = 0{,}55 \cos(e_i, \bar e_u) + 0{,}45 \max_{s} \cos(e_i, e_s)$, để một phim gần với \emph{bất kỳ} phim mồi nào vẫn được chú ý khi người dùng có nhiều gu. Điểm cuối cùng là
+\[
+    \begin{aligned}
+    \text{score}(i) = {} & 0{,}40\, \text{sem}(i) + 0{,}25\, \text{genre}(i) + 0{,}15\, \text{lang}(i) \\
+    & + 0{,}12\, \text{quality}(i) + 0{,}08\, \text{pop}(i) + \text{status}(i) - \text{penalty}(i),
+    \end{aligned}
+\]
+với $\text{lang}$ là mức trùng ngôn ngữ/quốc gia, $\text{quality}$ là điểm TMDB hiệu chỉnh Bayes theo số lượt bình chọn (để phim ít lượt bình chọn không được thổi phồng), $\text{pop}$ là độ phổ biến TMDB đã log hóa và $\text{status}$ cộng 0,04 cho phim đang chiếu, 0,02 cho phim sắp chiếu. Danh sách sau đó được xếp lại bằng MMR. Danh sách giữ thứ tự ưu tiên theo trạng thái phát hành (đang chiếu, sắp chiếu) và lọc được theo \emph{Tất cả, Đang chiếu, Sắp chiếu, Phim Việt}.
 
 Để tránh gợi ý nhiều phần của cùng một series, khóa series được trích từ tên phim. Với tên dạng ``X và Y'' hoặc ``X and the Y'', phần ``X'' chỉ được coi là tên series khi có ít nhất ba từ hoặc khi ít nhất hai phim khác nhau trong danh mục cùng dùng nó. Nhờ vậy ``Deadpool và Wolverine'' vẫn cùng series với \emph{Deadpool}, còn các cụm chung chung như ``The Princess'' không làm hai phim không liên quan bị coi là trùng nhau.
 
 \subsection{Kids Guard}
-\vspace{0.5cm}
 Khi các phim người dùng chọn đều là phim thiếu nhi, hệ thống bật Kids Guard: loại phim kinh dị và phim 18+, đồng thời hạ hạng phim hoạt hình dành cho người lớn. Phim có dưới 10 lượt bình chọn hoặc điểm dưới 5,0 trên TMDB cũng bị hạ hạng để tránh gợi ý phim chất lượng thấp.
 
 \section{Giao diện}
@@ -999,7 +1093,7 @@ Giao diện Next.js gồm năm tab tương ứng các phần của báo cáo, h�
 \begin{figure}[p]
     \centering
     \screenshotplaceholder{demo_eda.png}{10cm}{}
-    \caption{Tab khám phá dữ liệu}
+    \caption[Tab khám phá dữ liệu]{Tab khám phá dữ liệu. Chỉ số Hopkins trên giao diện (0,7477) là một lần tính với \code{random\_state = 42}; giá trị 0,750 trong báo cáo là trung bình 5 lần lặp ($0{,}7499 \pm 0{,}0043$)}
     \label{fig:demo-eda}
 
     \vspace{0.8cm}
@@ -1022,34 +1116,35 @@ Giao diện Next.js gồm năm tab tương ứng các phần của báo cáo, h�
     \label{fig:demo-models}
 \end{figure}
 
+\clearpage
 \section{Hiệu năng và kiểm thử}
 \label{sec:performance}
 
 \begin{table}[H]
     \centering
     \small
-    \caption{Độ trễ phục vụ đo trên máy cục bộ (10 lượt mỗi kịch bản)}
+    \caption{Độ trễ phục vụ đo trên máy cục bộ (10 lượt mỗi kịch bản; riêng kịch bản cuối 5 lượt)}
     \label{tab:latency}
     \begin{tabularx}{\textwidth}{X r r}
         \toprule
         Kịch bản & $p_{50}$ & $p_{95}$ / max \\
         \midrule
-        Tìm phim \code{/movies?q=Mai} & 3,85 ms & 21,42 ms \\
-        Gợi ý người dùng mới (cụm + MMR + luật) & 39,50 ms & 62,13 ms \\
-        Gợi ý phim TMDB (embedding + MMR) & 38,21 ms & 50,21 ms \\
-        Gợi ý người dùng có sẵn (ClusterPop) & 5,36 ms & 29,06 ms \\
-        Gợi ý người dùng có sẵn (NCF) & 8,11 ms & 32,27 ms \\
-        Gợi ý TMDB cho user có 1.014 phim thích & 35,1 ms & 42,7 ms \\
+        Tìm phim \code{/movies?q=Mai} & 3,9 ms & 21,4 ms \\
+        Gợi ý người dùng mới (cụm + MMR + luật) & 39,5 ms & 62,1 ms \\
+        Gợi ý phim TMDB (embedding + MMR) & 38,2 ms & 50,2 ms \\
+        Gợi ý người dùng có sẵn (ClusterPop) & 5,4 ms & 29,1 ms \\
+        Gợi ý người dùng có sẵn (NCF) & 8,1 ms & 32,3 ms \\
+        Gợi ý TMDB cho user có 1.014 phim thích (5 lượt) & 35,1 ms & 42,7 ms \\
         \bottomrule
     \end{tabularx}
 \end{table}
 
 Mọi kịch bản đều phản hồi dưới 65 ms. Trường hợp cuối từng mất khoảng 49,7 giây vì phải khử trùng lặp giữa MovieLens và TMDB cho hơn một nghìn phim; sau khi chuyển sang chỉ mục tra cứu $O(1)$, thời gian giảm còn 35 ms.
 
-Bộ kiểm thử pytest gồm 177 ca trong 21 tệp, bao phủ chia dữ liệu, phân cụm, luật, mô hình, kiểm định và API (tìm kiếm không dấu, Kids Guard, phân trang dưới MMR, khóa series, mã lỗi 422/404). Cả 6 notebook chạy sạch từ đầu đến cuối và bản build production của frontend không có lỗi lint hay TypeScript.
+Bộ kiểm thử pytest gồm 201 ca trong 20 tệp (198 ca đạt; 3 ca kiểm tra bản tăng tốc \code{numba} tự bỏ qua khi môi trường không cài \code{numba}), bao phủ chia dữ liệu, phân cụm, luật, mô hình, kiểm định và API (tìm kiếm không dấu, Kids Guard, phân trang dưới MMR, khóa series, mã lỗi 422/404). Cả 6 notebook chạy sạch từ đầu đến cuối và bản build production của frontend không có lỗi lint hay TypeScript.
 
 % ==========================================================
-% CHƯƠNG VII: BÀN LUẬN VÀ KẾT LUẬN
+% CHƯƠNG VIII: BÀN LUẬN VÀ KẾT LUẬN
 % ==========================================================
 \chapter{BÀN LUẬN VÀ KẾT LUẬN}
 \label{chap:conclusion}
@@ -1107,19 +1202,19 @@ Kết quả cũng cho thấy giới hạn của đánh giá offline. Trên Movie
 \renewcommand{\bibname}{TÀI LIỆU THAM KHẢO}
 \begin{thebibliography}{99}
     \bibitem{movielens} F. M. Harper and J. A. Konstan, \textit{The MovieLens Datasets: History and Context}, ACM Transactions on Interactive Intelligent Systems, 5(4):19, 2015. Dữ liệu tại: \url{https://grouplens.org/datasets/movielens/1m/}
-    \bibitem{tmdb} The Movie Database (TMDB) API. \url{https://developer.themoviedb.org/}. This product uses the TMDB API but is not endorsed or certified by TMDB.
+    \bibitem{tmdb} TMDB, \textit{The Movie Database API Documentation}, 2026. \url{https://developer.themoviedb.org/}, truy cập 12/2026. This product uses the TMDB API but is not endorsed or certified by TMDB.
     \bibitem{macqueen} J. MacQueen, \textit{Some Methods for Classification and Analysis of Multivariate Observations}, Proceedings of the 5th Berkeley Symposium on Mathematical Statistics and Probability, 1:281--297, 1967.
     \bibitem{hopkins} B. Hopkins and J. G. Skellam, \textit{A New Method for Determining the Type of Distribution of Plant Individuals}, Annals of Botany, 18(2):213--227, 1954.
     \bibitem{rousseeuw} P. J. Rousseeuw, \textit{Silhouettes: A Graphical Aid to the Interpretation and Validation of Cluster Analysis}, Journal of Computational and Applied Mathematics, 20:53--65, 1987.
     \bibitem{davies} D. L. Davies and D. W. Bouldin, \textit{A Cluster Separation Measure}, IEEE Transactions on Pattern Analysis and Machine Intelligence, 1(2):224--227, 1979.
     \bibitem{hubert} L. Hubert and P. Arabie, \textit{Comparing Partitions}, Journal of Classification, 2(1):193--218, 1985.
-    \bibitem{agrawal} R. Agrawal, T. Imieliński and A. Swami, \textit{Mining Association Rules between Sets of Items in Large Databases}, Proceedings of ACM SIGMOD, 1993.
+    \bibitem{agrawal} R. Agrawal, T. Imieliński and A. Swami, \textit{Mining Association Rules between Sets of Items in Large Databases}, Proceedings of ACM SIGMOD, 207--216, 1993.
     \bibitem{apriori} R. Agrawal and R. Srikant, \textit{Fast Algorithms for Mining Association Rules in Large Databases}, Proceedings of the 20th International Conference on Very Large Data Bases (VLDB), 487--499, 1994.
-    \bibitem{han} J. Han, J. Pei and Y. Yin, \textit{Mining Frequent Patterns without Candidate Generation}, Proceedings of ACM SIGMOD, 2000.
-    \bibitem{sarwar} B. Sarwar, G. Karypis, J. Konstan and J. Riedl, \textit{Item-Based Collaborative Filtering Recommendation Algorithms}, Proceedings of WWW, 2001.
+    \bibitem{han} J. Han, J. Pei and Y. Yin, \textit{Mining Frequent Patterns without Candidate Generation}, Proceedings of ACM SIGMOD, 1--12, 2000.
+    \bibitem{sarwar} B. Sarwar, G. Karypis, J. Konstan and J. Riedl, \textit{Item-Based Collaborative Filtering Recommendation Algorithms}, Proceedings of the 10th International Conference on World Wide Web (WWW), 285--295, 2001.
     \bibitem{koren} Y. Koren, R. Bell and C. Volinsky, \textit{Matrix Factorization Techniques for Recommender Systems}, IEEE Computer, 42(8):30--37, 2009.
-    \bibitem{ncf} X. He, L. Liao, H. Zhang, L. Nie, X. Hu and T.-S. Chua, \textit{Neural Collaborative Filtering}, Proceedings of WWW, 2017.
-    \bibitem{mmr} J. Carbonell and J. Goldstein, \textit{The Use of MMR, Diversity-Based Reranking for Reordering Documents and Producing Summaries}, Proceedings of ACM SIGIR, 1998.
+    \bibitem{ncf} X. He, L. Liao, H. Zhang, L. Nie, X. Hu and T.-S. Chua, \textit{Neural Collaborative Filtering}, Proceedings of the 26th International Conference on World Wide Web (WWW), 173--182, 2017.
+    \bibitem{mmr} J. Carbonell and J. Goldstein, \textit{The Use of MMR, Diversity-Based Reranking for Reordering Documents and Producing Summaries}, Proceedings of ACM SIGIR, 335--336, 1998.
     \bibitem{e5} L. Wang, N. Yang, X. Huang, L. Yang, R. Majumder and F. Wei, \textit{Multilingual E5 Text Embeddings: A Technical Report}, arXiv:2402.05672, 2024.
     \bibitem{jarvelin} K. Järvelin and J. Kekäläinen, \textit{Cumulated Gain-Based Evaluation of IR Techniques}, ACM Transactions on Information Systems, 20(4):422--446, 2002.
     \bibitem{wilcoxon} F. Wilcoxon, \textit{Individual Comparisons by Ranking Methods}, Biometrics Bulletin, 1(6):80--83, 1945.
@@ -1127,8 +1222,8 @@ Kết quả cũng cho thấy giới hạn của đánh giá offline. Trên Movie
     \bibitem{sklearn} F. Pedregosa et al., \textit{Scikit-learn: Machine Learning in Python}, Journal of Machine Learning Research, 12:2825--2830, 2011.
     \bibitem{mlxtend} S. Raschka, \textit{MLxtend: Providing Machine Learning and Data Science Utilities and Extensions to Python's Scientific Computing Stack}, Journal of Open Source Software, 3(24):638, 2018.
     \bibitem{pytorch} A. Paszke et al., \textit{PyTorch: An Imperative Style, High-Performance Deep Learning Library}, Advances in Neural Information Processing Systems 32, 2019.
-    \bibitem{fastapi} FastAPI. \url{https://fastapi.tiangolo.com/}
-    \bibitem{nextjs} Next.js. \url{https://nextjs.org/docs}
+    \bibitem{fastapi} S. Ramírez, \textit{FastAPI Documentation}, 2026. \url{https://fastapi.tiangolo.com/}, truy cập 12/2026.
+    \bibitem{nextjs} Vercel, \textit{Next.js Documentation}, 2026. \url{https://nextjs.org/docs}, truy cập 12/2026.
 \end{thebibliography}
 
 \vspace{0.3cm}

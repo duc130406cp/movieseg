@@ -18,11 +18,15 @@
 \setotherlanguage{english}
 
 \newcommand{\InstituteName}{MovieSeg · Khai phá và phân tích dữ liệu · Trường ĐH Công nghệ - ĐHQGHN}
+\newcommand{\RepoURL}{https://github.com/duc130406cp/movieseg}
 
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,calc}
 \usepackage{graphicx,booktabs,tabularx,array,amsmath,amssymb,multirow}
 \usepackage[italic]{mathastext}
+% Slide phụ lục (Backup) không tính vào tổng số trang của phần chính.
+\usepackage{appendixnumberbeamer}
+\usepackage{qrcode}
 \graphicspath{{images/}{figures/}}
 
 \definecolor{Navy}{HTML}{00346F}
@@ -55,8 +59,6 @@
 \newcommand{\sectionindex}{01}
 \newif\ifcoverpage
 \coverpagefalse
-% Đánh dấu thông tin cần điền trước khi trình bày.
-\newcommand{\TODO}[1]{\textcolor{AccentRed}{[#1]}}
 
 \newcommand{\headerlogos}{%
   \includegraphics[height=7.2mm]{logo_uet.png}\hspace{1.5mm}%
@@ -84,12 +86,12 @@
 
 \setbeamertemplate{footline}{%
   \begin{beamercolorbox}[wd=\paperwidth,ht=2.9mm,dp=1.1mm,leftskip=4mm,rightskip=4mm]{footline}
-    \usebeamerfont{footline}\hfill\insertframenumber\,/\,\inserttotalframenumber
+    \usebeamerfont{footline}\InstituteName\hfill\insertframenumber\,/\,\inserttotalframenumber
   \end{beamercolorbox}}
 
 \newcommand{\takeaway}[1]{\par\vspace{2mm}%
   \begingroup\setlength{\fboxsep}{2mm}\colorbox{PaleBlue}{%
-    \parbox{\dimexpr\linewidth-4mm\relax}{\small\color{black}#1}}\endgroup\par}
+    \parbox{\dimexpr\linewidth-4mm\relax}{\raggedright\small\color{black}#1}}\endgroup\par}
 
 \hypersetup{colorlinks=true,urlcolor=Navy,linkcolor=Navy}
 
@@ -101,9 +103,9 @@
 % ==============================================================================
 \coverpagetrue
 \begin{frame}[t]
-  \vspace{16mm}
+  \vspace{14mm}
   {\raggedright\color{TitleNavy}\bfseries\fontsize{17.5}{21.5}\selectfont
-    Gợi ý phim theo cụm người xem\\trên MovieLens 1M\par}
+    MovieSeg: Gợi ý phim theo cụm người xem\\trên MovieLens 1M\par}
   \vspace{1.5mm}
   {\color{Muted}\fontsize{11}{14.5}\selectfont
     Phân cụm K-Means, luật kết hợp FP-Growth và so sánh 8 mô hình gợi ý,\\đóng gói thành ứng dụng web FastAPI + Next.js\par}
@@ -116,7 +118,11 @@
       \vspace{1.2mm}
       {\small\color{Muted}Học phần: \color{black}Khai phá và phân tích dữ liệu}\par
       \vspace{1.2mm}
-      {\small\color{Muted}Mã học phần: \color{black}AIT3003}
+      {\small\color{Muted}Mã học phần: \color{black}AIT3003}\par
+      \vspace{1.2mm}
+      {\small\color{black}Trường Đại học Công nghệ -- ĐHQGHN}\par
+      \vspace{1.2mm}
+      {\small\color{Muted}Hà Nội, 2026}
     \end{column}
     \begin{column}{0.47\textwidth}
       {\small\color{Muted}Thành viên thực hiện:}\par
@@ -135,7 +141,7 @@
 \coverpagefalse
 
 % ==============================================================================
-% 2. ĐẶT VẤN ĐỀ
+% PHẦN 01: ĐẶT VẤN ĐỀ VÀ DỮ LIỆU
 % ==============================================================================
 \renewcommand{\sectionindex}{01}
 \begin{frame}{Đặt vấn đề và câu hỏi nghiên cứu}
@@ -160,17 +166,13 @@
     \end{column}
   \end{columns}
   \vspace{2mm}
-  \takeaway{Năm giả thuyết H1--H5 được cố định trước, mỗi giả thuyết so một mô hình dùng cụm với một mô hình tham chiếu không dùng cụm.}
+  \takeaway{Năm giả thuyết H1--H5 được cố định trước, mỗi giả thuyết so một mô hình dùng cụm với một mô hình không dùng cụm, theo ba hướng: \textbf{tách MF theo cụm} (H1, H2) $\cdot$ \textbf{độ phổ biến trong cụm và phim mới} (H3, H4) $\cdot$ \textbf{người dùng mới} (H5).}
 \end{frame}
 
-% ==============================================================================
-% 3. DỮ LIỆU
-% ==============================================================================
-\renewcommand{\sectionindex}{02}
 \begin{frame}{Dữ liệu MovieLens 1M và cách chia tập}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.44\textwidth}
-      {\renewcommand{\arraystretch}{1.12}\setlength{\tabcolsep}{4pt}\resizebox{0.9\linewidth}{!}{%
+      {\footnotesize\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{4pt}
       \begin{tabular}{@{}ll@{}}
         \toprule
         \textbf{Thuộc tính} & \textbf{Giá trị}\\
@@ -182,11 +184,11 @@
         Chia tập & train/val/test = 70/10/20\\
         Ngưỡng ``thích'' & điểm $\ge 4$\\
         \bottomrule
-      \end{tabular}}}
+      \end{tabular}}
       \vspace{1.5mm}
       \begin{itemize}\setlength{\itemsep}{0.8mm}\footnotesize
         \item Chia cố định theo người dùng, seed 42.
-        \item Hồ sơ user: tỷ lệ 18 thể loại (chuẩn hóa L1).
+        \item Hồ sơ user: tỷ lệ 18 thể loại của các phim chấm $\ge 3$ sao trên train (chuẩn hóa L1).
         \item Gợi ý luôn loại phim đã có trong train + val.
       \end{itemize}
     \end{column}
@@ -194,54 +196,52 @@
       \centering
       \includegraphics[width=\linewidth]{rating_distribution.png}\par
       \vspace{1mm}
-      {\small 57\% lượt chấm là 4--5 sao: người dùng chủ yếu chấm phim họ đã chọn và thích.}
+      {\small 57,5\% lượt chấm là 4--5 sao: người dùng chủ yếu chấm phim họ đã chọn và thích.\par}
+      \takeaway{\textbf{Đuôi dài:} Comedy, Drama $\sim$250 nghìn lượt mỗi thể loại; phim top đầu $> 2.000$ lượt $\Rightarrow$ độ phổ biến là đối thủ mạnh.}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ==============================================================================
-% 4. PHÂN CỤM: CHỌN K
+% PHẦN 02: PHÂN KHÚC KHÁN GIẢ (RQ1)
 % ==============================================================================
-\renewcommand{\sectionindex}{03}
+\renewcommand{\sectionindex}{02}
 \begin{frame}{Phân cụm: có cấu trúc cụm, nhưng tách biệt nhẹ}
   \centering
-  \includegraphics[width=0.92\textwidth,height=0.56\textheight,keepaspectratio]{k_selection.png}\par
+  \includegraphics[width=0.92\textwidth,height=0.5\textheight,keepaspectratio]{k_selection.png}\par
   \vspace{1mm}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.49\textwidth}
-      \takeaway{Hopkins trên đơn hình: 0,750 (đối chứng 0,688). Chọn $k = 5$: Davies-Bouldin thấp nhất và tách được một cụm Horror riêng.}
+      \takeaway{Hopkins trên đơn hình: 0,750 (đối chứng 0,688). Chọn $k = 5$: Davies-Bouldin thấp nhất, \textbf{Silhouette = 0,191}, tách được một cụm Horror riêng.}
     \end{column}
     \begin{column}{0.49\textwidth}
-      \takeaway{\texttt{n\_init = 10} cho ARI chỉ 0,755 giữa các seed; tăng lên \texttt{n\_init = 50} đạt ARI 0,998, 10/10 seed tìm thấy cụm Horror.}
+      \takeaway{Pipeline dùng \texttt{n\_init = 10}; 3 seed mô hình đều có cụm Horror. Kiểm tra ổn định: ARI 10 seed chỉ 0,755, tăng lên \texttt{n\_init = 50} thì ARI 0,998 (10/10 seed giữ cụm Horror).}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ==============================================================================
-% 5. NĂM CỤM KHÁN GIẢ
-% ==============================================================================
 \begin{frame}{Năm nhóm khán giả (RQ1)}
   \begin{columns}[c,onlytextwidth]
-    \begin{column}{0.50\textwidth}
+    \begin{column}{0.52\textwidth}
       {\renewcommand{\arraystretch}{1.2}\setlength{\tabcolsep}{4pt}\resizebox{\linewidth}{!}{%
-      \begin{tabular}{@{}clrl@{}}
+      \begin{tabular}{@{}clrrl@{}}
         \toprule
-        \textbf{Cụm} & \textbf{Tên gọi} & \textbf{User} & \textbf{Thể loại nổi bật}\\
+        \textbf{Cụm} & \textbf{Tên gọi} & \textbf{User} & \textbf{Tỷ lệ} & \textbf{Thể loại nổi bật}\\
         \midrule
-        0 & Action/Sci-Fi & 1.371 & Action 21\%, Sci-Fi 14\%\\
-        1 & Horror & 104 & Horror 34\%, Thriller 12\%\\
-        2 & Đa thể loại & 2.487 & Comedy 17\%, Drama 17\%\\
-        3 & Comedy/Romance & 729 & Comedy 36\%, Romance 12\%\\
-        4 & Drama & 1.349 & Drama 33\%, Comedy 15\%\\
+        0 & Action/Sci-Fi & 1.371 & 22,7\% & Action 21\%, Sci-Fi 14\%\\
+        1 & Horror & 104 & \textbf{1,7\%} & Horror 34\%, Thriller 12\%\\
+        2 & Đa thể loại & 2.487 & \textbf{41,2\%} & Comedy 17\%, Drama 17\%\\
+        3 & Comedy/Romance & 729 & 12,1\% & Comedy 36\%, Romance 12\%\\
+        4 & Drama & 1.349 & 22,3\% & Drama 33\%, Comedy 15\%\\
         \bottomrule
       \end{tabular}}}
       \vspace{2mm}
       \begin{itemize}\setlength{\itemsep}{1.5mm}\small
-        \item Cụm liên hệ có ý nghĩa với giới tính, tuổi, nghề ($p < 10^{-27}$), nhưng Cramér's V nhỏ ($\le 0{,}25$).
-        \item K-Means ổn định hơn GMM và Agglomerative; các thuật toán ít đồng thuận (ARI $\le 0{,}26$).
+        \item Cụm liên hệ có ý nghĩa với giới tính, tuổi, nghề ($p < 10^{-27}$), nhưng Cramér's V nhỏ (0,09--0,25).
+        \item K-Means ổn định hơn GMM và Agglomerative; các thuật toán ít đồng thuận (ARI 0,16--0,26).
       \end{itemize}
     \end{column}
-    \begin{column}{0.47\textwidth}
+    \begin{column}{0.45\textwidth}
       \centering
       \includegraphics[width=\linewidth]{pca_clusters.png}
     \end{column}
@@ -249,16 +249,16 @@
 \end{frame}
 
 % ==============================================================================
-% 6. LUẬT KẾT HỢP
+% PHẦN 03: LUẬT KẾT HỢP (RQ2)
 % ==============================================================================
-\renewcommand{\sectionindex}{04}
+\renewcommand{\sectionindex}{03}
 \begin{frame}{Luật kết hợp: mỗi cụm có mẫu đồng sở thích riêng (RQ2)}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.44\textwidth}
       \begin{itemize}\setlength{\itemsep}{2mm}
         \item FP-Growth trên giỏ phim được chấm $\ge 4$ sao; support $\ge 0{,}05$, confidence $\ge 0{,}4$, lift $\ge 1{,}5$.
-        \item Toàn tập: 466 luật. Theo cụm: 3.709 luật.
-        \item \textbf{88,6\%} luật theo cụm không có trong tập luật toàn cục.
+        \item Toàn tập: 466 luật. Theo cụm: 3.709 luật (3.379 luật khác nhau).
+        \item \textbf{88,6\%} luật theo cụm (2.993/3.379) không có trong tập luật toàn cục.
         \item FP-Growth dùng 93,6 MB RAM, so với 1.244,6 MB của Apriori.
       \end{itemize}
     \end{column}
@@ -270,7 +270,7 @@
         \midrule
         Toàn tập & Breakfast Club $\Rightarrow$ Ferris Bueller's Day Off & 3,13\\
         Cụm 0 & Dr. No $\Rightarrow$ Goldfinger & 5,04\\
-        Cụm 1 & Contact $\Rightarrow$ The Matrix & 7,36\\
+        Cụm 1 & Contact $\Rightarrow$ The Matrix {\color{AccentRed}(chỉ 6 user)} & 7,36\\
         Cụm 2 & A Close Shave $\Rightarrow$ The Wrong Trousers & 4,94\\
         Cụm 3 & Life of Brian $\Rightarrow$ Holy Grail & 3,24\\
         Cụm 4 & Vertigo $\Rightarrow$ Rear Window & 3,81\\
@@ -283,31 +283,31 @@
 \end{frame}
 
 % ==============================================================================
-% 7. MÔ HÌNH VÀ QUY TRÌNH ĐÁNH GIÁ
+% PHẦN 04: MÔ HÌNH VÀ ĐÁNH GIÁ (RQ3)
 % ==============================================================================
-\renewcommand{\sectionindex}{05}
+\renewcommand{\sectionindex}{04}
 \begin{frame}{Tám mô hình và quy trình đánh giá}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.48\textwidth}
       \begin{block}{Không dùng cụm}
-        \begin{itemize}\setlength{\itemsep}{1mm}
-          \item Baseline, MostPop, Item-CF
-          \item Global MF (SGD), NCF (PyTorch)
+        \begin{itemize}\setlength{\itemsep}{0.5mm}\small
+          \item Baseline, MostPop, Item-CF (adjusted cosine)
+          \item Global MF (SGD), NCF (chỉ nhánh MLP, học MSE)
         \end{itemize}
       \end{block}
-      \vspace{2mm}
+      \vspace{1mm}
       \begin{block}{Dùng cụm ($k = 5$)}
-        \begin{itemize}\setlength{\itemsep}{1mm}
+        \begin{itemize}\setlength{\itemsep}{0.5mm}\small
           \item Cluster-Aware MF: một MF riêng cho mỗi cụm
           \item ClusterBias MF: MF chung + độ lệch phim theo cụm
-          \item ClusterPop: phổ biến trong cụm
+          \item ClusterPop: phổ biến trong cụm ($w = 1$)
         \end{itemize}
       \end{block}
     \end{column}
     \begin{column}{0.48\textwidth}
       \begin{block}{Quy trình}
-        \begin{itemize}\setlength{\itemsep}{1.8mm}
-          \item Tinh chỉnh trên validation theo NDCG@10.
+        \begin{itemize}\setlength{\itemsep}{1mm}
+          \item Chọn siêu tham số trên validation theo NDCG@10; MF dừng sớm theo RMSE val.
           \item Top-10 cho 6.017 user test, lặp 3 seed.
           \item Chỉ số: RMSE, MAE, P@10, R@10, NDCG@10, Coverage, Diversity, Novelty.
           \item Wilcoxon ghép cặp theo user, bootstrap KTC 95\%, hiệu chỉnh Holm ($\alpha = 0{,}05$).
@@ -317,39 +317,32 @@
   \end{columns}
 \end{frame}
 
-% ==============================================================================
-% 8. KẾT QUẢ TỔNG THỂ
-% ==============================================================================
-\renewcommand{\sectionindex}{06}
 \begin{frame}{Kết quả: ClusterPop xếp hạng tốt nhất}
   \centering
-  \includegraphics[width=0.96\textwidth,height=0.6\textheight,keepaspectratio]{model_comparison.png}\par
+  \includegraphics[width=0.96\textwidth,height=0.54\textheight,keepaspectratio]{model_comparison.png}\par
   \vspace{1mm}
-  \takeaway{ClusterPop đạt NDCG@10 0,2161, cao hơn MostPop 21\%. Global MF dự đoán điểm tốt nhất (RMSE 0,8809) nhưng xếp hạng chỉ bằng một nửa MostPop. Item-CF phủ 86,9\% danh mục nhưng kém chính xác nhất.}
+  \takeaway{ClusterPop đạt NDCG@10 0,2161, cao hơn MostPop 21\%. Global MF dự đoán điểm tốt nhất (RMSE 0,8809) nhưng xếp hạng chỉ bằng một nửa MostPop: MF học MSE trên điểm đã có, không tối ưu xếp hạng, trong khi dữ liệu thiên lệch mạnh về phim phổ biến. Item-CF phủ 86,9\% danh mục nhưng kém chính xác nhất.}
 \end{frame}
 
-% ==============================================================================
-% 9. KIỂM ĐỊNH GIẢ THUYẾT
-% ==============================================================================
 \begin{frame}{Kiểm định H1--H5 trên NDCG@10}
   \begin{columns}[c,onlytextwidth]
-    \begin{column}{0.62\textwidth}
+    \begin{column}{0.64\textwidth}
       {\renewcommand{\arraystretch}{1.22}\setlength{\tabcolsep}{4pt}\resizebox{\linewidth}{!}{%
-      \begin{tabular}{@{}llrl@{}}
+      \begin{tabular}{@{}llrrl@{}}
         \toprule
-        \textbf{ID} & \textbf{So sánh} & \textbf{Hiệu} & \textbf{Kết luận}\\
+        \textbf{ID} & \textbf{So sánh (dự đoán)} & \textbf{Hiệu} & $\boldsymbol{p_{\text{Holm}}}$ & \textbf{Kết luận}\\
         \midrule
-        H1 & Cluster-Aware MF $-$ Global MF & $-0{,}0086$ & ủng hộ (kém hơn)\\
-        H2 & ClusterBias MF $-$ Global MF & $-0{,}0005$ & không khác biệt\\
-        H3 & ClusterPop $-$ MostPop & $+0{,}0377$ & ủng hộ\\
-        H4 & Phim mới: hồ sơ cụm $-$ toàn cục & $+0{,}0437$ & ủng hộ\\
-        H5 & User mới: hồ sơ cụm $-$ cá nhân & $-0{,}0186$ & bác bỏ\\
+        H1 & Cluster-Aware MF $-$ Global MF (\emph{kém hơn}) & $-0{,}0086$ & $3{,}1\cdot10^{-10}$ & ủng hộ (kém hơn)\\
+        H2 & ClusterBias MF $-$ Global MF (\emph{tốt hơn}) & $-0{,}0005$ & $0{,}929$ & không khác biệt\\
+        H3 & ClusterPop $-$ MostPop (\emph{tốt hơn}) & $+0{,}0377$ & $2{,}1\cdot10^{-113}$ & ủng hộ\\
+        H4 & Phim mới: hồ sơ cụm $-$ toàn cục (\emph{tốt hơn}) & $+0{,}0437$ & $2{,}5\cdot10^{-44}$ & ủng hộ\\
+        H5 & User mới: hồ sơ cụm $-$ cá nhân (\emph{tốt hơn}) & $-0{,}0186$ & $1{,}5\cdot10^{-7}$ & bác bỏ\\
         \bottomrule
       \end{tabular}}}
-      \vspace{1.5mm}
-      {\footnotesize\color{Muted} Mọi hiệu trừ H2 có ý nghĩa sau hiệu chỉnh Holm. H5 ở $n = 5$; kết luận giống nhau ở $n = 3, 10$. Kết luận H1--H3 giữ nguyên khi chạy lại với $k = 3$.}
+      \vspace{2.5mm}
+      {\footnotesize\color{Muted} H1 dự đoán tách cụm \emph{kém hơn} nên hiệu âm là ủng hộ; H5 dự đoán hồ sơ cụm \emph{tốt hơn} nên hiệu âm là bác bỏ. H5 ở $n = 5$ (tương tự ở $n = 3, 10$). Kết luận H1--H3 giữ nguyên khi $k = 3$.\par}
     \end{column}
-    \begin{column}{0.34\textwidth}
+    \begin{column}{0.32\textwidth}
       \takeaway{\textbf{Tách cứng mô hình theo cụm thì có hại.}}
       \vspace{1mm}
       \takeaway{\textbf{Dùng cụm làm tín hiệu thì có lợi:} độ phổ biến trong cụm, hồ sơ cụm cho phim mới.}
@@ -359,129 +352,128 @@
   \end{columns}
 \end{frame}
 
-% ==============================================================================
-% 10. AI ĐƯỢC LỢI
-% ==============================================================================
-\renewcommand{\sectionindex}{07}
 \begin{frame}{Ai được lợi từ phân cụm?}
   \centering
-  \includegraphics[width=0.9\textwidth,height=0.56\textheight,keepaspectratio]{by_cluster_ndcg.png}\par
+  \includegraphics[width=0.9\textwidth,height=0.52\textheight,keepaspectratio]{by_cluster_ndcg.png}\par
   \vspace{1mm}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.49\textwidth}
       \takeaway{\textbf{Cụm Horror:} Cluster-Aware MF đạt 0,134 so với 0,031 của Global MF. Gu thiểu số bị số đông lấn át trong MF chung.}
     \end{column}
     \begin{column}{0.49\textwidth}
-      \takeaway{ClusterPop thắng MostPop ở 4/5 cụm. Riêng cụm Đa thể loại, gu gần số đông nên hai cách cho kết quả như nhau.}
+      \takeaway{ClusterPop thắng MostPop ở 4/5 cụm và ở cả 3 mức hoạt động của user. Cụm thể loại tốt hơn cụm trên vector ẩn $p_u$ của MF.}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ==============================================================================
-% 11. NGƯỜI DÙNG MỚI VÀ PHIM MỚI
-% ==============================================================================
-\renewcommand{\sectionindex}{08}
 \begin{frame}{Người dùng mới (H5) và phim mới (H4)}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.49\textwidth}
       \centering
-      \includegraphics[width=\linewidth]{cold_start.png}\par
-      \vspace{1.5mm}
-      {\small 858 user mới chọn $n$ phim: hồ sơ cá nhân luôn thắng hồ sơ cụm; phổ biến trong cụm thắng MostPop (+0,03 đến +0,06).}
+      \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{cold_start.png}\par
+      \vspace{1mm}
+      {\footnotesize 858 user mới chọn $n$ phim: hồ sơ cá nhân luôn thắng hồ sơ cụm; phổ biến trong cụm thắng MostPop (+0,03 đến +0,06).\par}
     \end{column}
     \begin{column}{0.49\textwidth}
       \centering
-      \includegraphics[width=\linewidth]{new_movies.png}\par
-      \vspace{1.5mm}
-      {\small 156 phim năm 2000 chưa có đánh giá: hồ sơ cụm gấp 2,4 lần hồ sơ toàn cục.}
+      \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{new_movies.png}\par
+      \vspace{1mm}
+      {\footnotesize 156 phim năm 2000 chưa có đánh giá: hồ sơ cụm gấp 2,4 lần hồ sơ toàn cục.\par}
     \end{column}
   \end{columns}
   \vspace{1mm}
-  \takeaway{Hồ sơ cụm hữu ích khi phải đoán cho phim mới, cơ sở cho khối gợi ý phim TMDB trong ứng dụng.}
+  \takeaway{Hồ sơ cụm hữu ích khi \textbf{chưa đủ lịch sử cá nhân}: đoán cho phim mới, duyệt theo cụm. Khi user đã chọn phim mồi, hệ thống kết hợp hồ sơ cá nhân với tín hiệu cụm và embedding TMDB.}
 \end{frame}
 
-% ==============================================================================
-% 12. MMR
-% ==============================================================================
-\renewcommand{\sectionindex}{09}
 \begin{frame}{Đa dạng hóa danh sách bằng MMR}
   \centering
   \includegraphics[width=0.92\textwidth,height=0.56\textheight,keepaspectratio]{mmr_tradeoff.png}\par
   \vspace{1mm}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.49\textwidth}
-      \takeaway{$\text{MMR}(i) = \lambda\,\text{rel}(i) - (1-\lambda)\max_{j\in S}\text{sim}(i,j)$, với độ tương đồng gồm thể loại, nhân tố ẩn và khóa series.}
+      \takeaway{$\text{MMR}(i) = \lambda\,\text{rel}(i) - (1-\lambda)\max_{j\in S}\text{sim}(i,j)$; sim gồm thể loại, nhân tố ẩn, khóa series (khối TMDB: embedding E5).}
     \end{column}
     \begin{column}{0.49\textwidth}
-      \takeaway{Với ClusterPop, $\lambda = 0{,}75$ tăng đa dạng 0,711 $\to$ 0,731, giảm phim cùng series 1,14 $\to$ 0,75, NDCG@10 giữ nguyên. Đây là mức mặc định.}
+      \takeaway{ClusterPop, $\lambda = 0{,}75$: đa dạng 0,711 $\to$ 0,731, phim cùng series 1,14 $\to$ 0,75, NDCG@10 giữ nguyên. Mức mặc định.}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ==============================================================================
-% 13. ỨNG DỤNG WEB
+% PHẦN 05: ỨNG DỤNG WEB VÀ DEMO
 % ==============================================================================
-\renewcommand{\sectionindex}{10}
+\renewcommand{\sectionindex}{05}
 \begin{frame}{Ứng dụng web: FastAPI + Next.js, chạy offline}
+  {\centering
+  \begin{tikzpicture}[node distance=4mm,
+      b/.style={draw=Navy,rounded corners=2pt,fill=PaleBlue,font=\scriptsize,inner sep=2.5pt,minimum height=5mm},
+      a/.style={-{Stealth},Navy,thick}]
+    \node[b] (d) {MovieLens 1M + TMDB};
+    \node[b,right=of d] (s) {\texttt{src/} + 6 notebook};
+    \node[b,right=of s] (m) {\texttt{models/artifacts/}};
+    \node[b,right=of m] (f) {FastAPI (11 endpoint)};
+    \node[b,right=of f] (n) {Next.js (5 tab)};
+    \draw[a] (d)--(s); \draw[a] (s)--(m); \draw[a] (m)--(f); \draw[a] (f)--(n);
+  \end{tikzpicture}\par}
+  \vspace{2mm}
   \begin{columns}[c,onlytextwidth]
-    \begin{column}{0.50\textwidth}
-      \begin{itemize}\setlength{\itemsep}{2mm}
+    \begin{column}{0.48\textwidth}
+      \begin{itemize}\setlength{\itemsep}{1.6mm}
         \item 5 tab: dữ liệu, phân cụm, luật, gợi ý, so sánh mô hình.
         \item Gợi ý kèm lý do: cụm, luật kết hợp, thể loại.
         \item Khối TMDB: 1.873 phim (505 phim Việt), embedding \texttt{multilingual-e5-small} + MMR, chặn lặp series.
         \item Kids Guard: loại phim kinh dị, 18+ khi gu là phim thiếu nhi.
-        \item 177 ca kiểm thử pytest; 6 notebook chạy sạch.
+        \item 201 ca kiểm thử pytest (198 đạt, 3 bỏ qua khi thiếu \texttt{numba}); 6 notebook chạy sạch.
       \end{itemize}
     \end{column}
-    \begin{column}{0.46\textwidth}
-      {\renewcommand{\arraystretch}{1.2}\setlength{\tabcolsep}{4pt}\resizebox{\linewidth}{!}{%
-      \begin{tabular}{@{}lr@{}}
+    \begin{column}{0.48\textwidth}
+      {\renewcommand{\arraystretch}{1.15}\setlength{\tabcolsep}{4pt}\resizebox{\linewidth}{!}{%
+      \begin{tabular}{@{}lrr@{}}
         \toprule
-        \textbf{Kịch bản} & $\boldsymbol{p_{50}}$\\
+        \textbf{Kịch bản} & $\boldsymbol{p_{50}}$ & $\boldsymbol{p_{95}}$\\
         \midrule
-        Tìm phim (không dấu, song ngữ) & 3,9 ms\\
-        Gợi ý user mới (cụm + luật + MMR) & 39,5 ms\\
-        Gợi ý phim TMDB (embedding + MMR) & 38,2 ms\\
-        Gợi ý user có sẵn (ClusterPop) & 5,4 ms\\
-        User có 1.014 phim thích & 35,1 ms\\
+        Tìm phim (không dấu, song ngữ) & 3,9 ms & 21,4 ms\\
+        Gợi ý user mới (cụm + luật + MMR) & 39,5 ms & 62,1 ms\\
+        Gợi ý phim TMDB (embedding + MMR) & 38,2 ms & 50,2 ms\\
+        Gợi ý user có sẵn (ClusterPop) & 5,4 ms & 29,1 ms\\
+        User có 1.014 phim thích$^{*}$ & 35,1 ms & 42,7 ms\\
         \bottomrule
       \end{tabular}}}
-      \vspace{2mm}
+      \vspace{1mm}
+      {\scriptsize\color{Muted} 10 lượt mỗi kịch bản; $^{*}$5 lượt. Mọi kịch bản $p_{95} < 65$ ms.\par}
       \takeaway{Ca cuối từng mất 49,7 giây; chỉ mục tra cứu $O(1)$ đưa về 35 ms.}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ==============================================================================
-% DEMO
-% ==============================================================================
-\renewcommand{\sectionindex}{11}
-\begin{frame}{Giao diện: gợi ý phim và so sánh mô hình}
+\begin{frame}{Demo trực tiếp: gợi ý kèm lý do (3 phút)}
+  \centering
+  \includegraphics[width=\textwidth,height=0.4\textheight,keepaspectratio]{demo_recommend_crop.png}\par
+  \vspace{1mm}
+  {\footnotesize\color{Muted} Chọn \emph{Matrix (1999)} $\to$ gán Cụm \#0 Action/Sci-Fi; lý do gợi ý: luật kết hợp toàn cục Matrix $\Rightarrow$ Terminator 2 (Lift 1,92) hoặc mức khớp gu.\par}
+  \vspace{2mm}
   \begin{columns}[T,onlytextwidth]
-    \begin{column}{0.49\textwidth}
-      \centering
-      \includegraphics[width=\linewidth,height=0.62\textheight,keepaspectratio]{demo_recommend.png}\par
-      \vspace{1.5mm}
-      {\small Chọn \emph{Matrix (1999)}: gợi ý kèm cụm và luật kết hợp.}
+    \begin{column}{0.32\textwidth}
+      \takeaway{\textbf{TC1 -- Matrix:} cụm + luật kết hợp ở khối MovieLens; khối TMDB nối tiếp bằng phim hiện đại, chặn lặp series.}
     \end{column}
-    \begin{column}{0.49\textwidth}
-      \centering
-      \includegraphics[width=\linewidth,height=0.62\textheight,keepaspectratio]{demo_models.png}\par
-      \vspace{1.5mm}
-      {\small Tab so sánh: ClusterPop dẫn đầu NDCG@10 (0,2161).}
+    \begin{column}{0.32\textwidth}
+      \takeaway{\textbf{TC2 -- Kids Guard \& đa gu:} Toy Story chỉ ra phim an toàn; 4 gu (Your Name, Get Out, Mai, Mad Max) được MMR chia suất.}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \takeaway{\textbf{TC3 -- User \#42:} so ClusterPop với Cluster-Aware MF, ``Xem thêm 10 phim'' giữ nguyên thứ tự top-10.}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ==============================================================================
-% 14. KẾT LUẬN
+% PHẦN 06: KẾT LUẬN
 % ==============================================================================
-\renewcommand{\sectionindex}{12}
+\renewcommand{\sectionindex}{06}
 \begin{frame}{Kết luận, hạn chế và hướng phát triển}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.48\textwidth}
       \begin{block}{Kết luận}
-        \begin{itemize}\setlength{\itemsep}{2mm}
+        \begin{itemize}\setlength{\itemsep}{1mm}\small
           \item RQ1: 5 nhóm gu diễn giải được, tách biệt nhẹ.
           \item RQ2: 88,6\% luật theo cụm không có ở toàn tập.
           \item RQ3: đừng tách cứng mô hình; dùng cụm làm tín hiệu (ClusterPop +21\% NDCG@10, phim mới ×2,4).
@@ -490,30 +482,126 @@
     \end{column}
     \begin{column}{0.48\textwidth}
       \begin{block}{Hạn chế}
-        \begin{itemize}\setlength{\itemsep}{1.5mm}
-          \item Silhouette thấp (0,191); cụm Horror chỉ 104 user.
-          \item Chỉ đánh giá offline trên dữ liệu năm 2000.
+        \begin{itemize}\setlength{\itemsep}{0.8mm}\small
+          \item Silhouette thấp (0,191); Horror chỉ 104 user.
+          \item Chỉ đánh giá offline, dữ liệu năm 2000.
+          \item NCF chỉ có nhánh MLP, học MSE (chưa phải NeuMF).
+          \item Khối TMDB chưa đánh giá với người dùng thật.
         \end{itemize}
       \end{block}
-      \vspace{2mm}
-      \begin{block}{Hướng phát triển}
-        \begin{itemize}\setlength{\itemsep}{1.5mm}
-          \item Phân cụm mềm; kết hợp ClusterPop với MF.
-          \item Thu phản hồi thật trên khối TMDB; thử MovieLens 25M.
+    \end{column}
+  \end{columns}
+  \takeaway{\textbf{Hướng phát triển:} phân cụm mềm $\cdot$ kết hợp ClusterPop với MF trong một mô hình xếp hạng $\cdot$ thu phản hồi thật cho khối TMDB $\cdot$ kiểm chứng trên MovieLens 25M.}
+\end{frame}
+
+% ==============================================================================
+% CẢM ƠN
+% ==============================================================================
+\begin{frame}
+  \centering
+  \vspace{14mm}
+  {\color{Navy}\bfseries\fontsize{26}{30}\selectfont
+  Cảm ơn thầy và các bạn\\đã chú ý lắng nghe!\par}
+  \vspace{5mm}
+  {\color{AccentRed}\bfseries\Large Hỏi đáp (Q\&A)\par}
+  \vspace{5mm}
+  \qrcode[height=16mm]{\RepoURL}\par
+  \vspace{2mm}
+  {\footnotesize\color{Muted}\url{\RepoURL}\par}
+\end{frame}
+
+% ==============================================================================
+% PHỤ LỤC: BACKUP CHO PHẦN HỎI ĐÁP
+% ==============================================================================
+\appendix
+\renewcommand{\sectionindex}{PL}
+
+\begin{frame}{Backup A -- Đủ 8 mô hình (trung bình $\pm$ độ lệch chuẩn)}
+  \centering
+  {\renewcommand{\arraystretch}{1.25}\setlength{\tabcolsep}{4pt}\resizebox{\linewidth}{!}{%
+  \begin{tabular}{@{}lrrrrrrrr@{}}
+    \toprule
+    \textbf{Mô hình} & \textbf{RMSE} & \textbf{MAE} & \textbf{P@10} & \textbf{R@10} & \textbf{NDCG@10} & \textbf{Coverage} & \textbf{Diversity} & \textbf{Novelty}\\
+    \midrule
+    Baseline & 0{,}9074 {\tiny$\pm$0} & 0{,}7184 {\tiny$\pm$0} & 0{,}0616 {\tiny$\pm$0} & 0{,}0358 {\tiny$\pm$0} & 0{,}0727 {\tiny$\pm$0} & 1{,}9\% {\tiny$\pm$0} & 0{,}882 {\tiny$\pm$0} & 3{,}11 {\tiny$\pm$0} \\
+    MostPop & -- & -- & 0{,}1529 {\tiny$\pm$0} & 0{,}0921 {\tiny$\pm$0} & 0{,}1784 {\tiny$\pm$0} & 1{,}7\% {\tiny$\pm$0} & 0{,}782 {\tiny$\pm$0} & 1{,}76 {\tiny$\pm$0} \\
+    Item-CF & 0{,}9727 {\tiny$\pm$0} & 0{,}7340 {\tiny$\pm$0} & 0{,}0274 {\tiny$\pm$0} & 0{,}0260 {\tiny$\pm$0} & 0{,}0342 {\tiny$\pm$0} & \textbf{86{,}9\%} {\tiny$\pm$0} & 0{,}758 {\tiny$\pm$0} & \textbf{4{,}57} {\tiny$\pm$0} \\
+    Global MF & \textbf{0{,}8809} {\tiny$\pm$0{,}0012} & \textbf{0{,}6875} {\tiny$\pm$0{,}0010} & 0{,}0833 {\tiny$\pm$0{,}0033} & 0{,}0452 {\tiny$\pm$0{,}0028} & 0{,}0971 {\tiny$\pm$0{,}0050} & 19{,}1\% {\tiny$\pm$0{,}4} & 0{,}811 {\tiny$\pm$0{,}006} & 3{,}71 {\tiny$\pm$0{,}09} \\
+    NCF & 0{,}8963 {\tiny$\pm$0{,}0022} & 0{,}7102 {\tiny$\pm$0{,}0030} & 0{,}0455 {\tiny$\pm$0{,}0047} & 0{,}0263 {\tiny$\pm$0{,}0040} & 0{,}0499 {\tiny$\pm$0{,}0065} & 2{,}4\% {\tiny$\pm$0{,}1} & 0{,}848 {\tiny$\pm$0{,}041} & 3{,}76 {\tiny$\pm$0{,}19} \\
+    Cluster-Aware MF & 0{,}9044 {\tiny$\pm$0{,}0008} & 0{,}7115 {\tiny$\pm$0{,}0008} & 0{,}0766 {\tiny$\pm$0{,}0011} & 0{,}0421 {\tiny$\pm$0{,}0003} & 0{,}0885 {\tiny$\pm$0{,}0020} & 13{,}9\% {\tiny$\pm$0{,}6} & 0{,}830 {\tiny$\pm$0{,}002} & 3{,}33 {\tiny$\pm$0{,}02} \\
+    ClusterBias MF & 0{,}8819 {\tiny$\pm$0{,}0012} & 0{,}6883 {\tiny$\pm$0{,}0011} & 0{,}0831 {\tiny$\pm$0{,}0030} & 0{,}0447 {\tiny$\pm$0{,}0027} & 0{,}0966 {\tiny$\pm$0{,}0047} & 19{,}7\% {\tiny$\pm$0{,}7} & 0{,}809 {\tiny$\pm$0{,}009} & 3{,}76 {\tiny$\pm$0{,}08} \\
+    ClusterPop & -- & -- & \textbf{0{,}1777} {\tiny$\pm$0{,}0001} & \textbf{0{,}1126} {\tiny$\pm$0{,}0001} & \textbf{0{,}2161} {\tiny$\pm$0{,}0001} & 4{,}5\% {\tiny$\pm$0} & 0{,}711 {\tiny$\pm$0{,}001} & 1{,}95 {\tiny$\pm$0} \\
+    \bottomrule
+  \end{tabular}}}
+  \vspace{2mm}
+  {\footnotesize\color{Muted} MostPop và ClusterPop là mô hình xếp hạng nên không xét RMSE/MAE (giao diện hiển thị 0,9771 / 0,7802 là sai số khi dự đoán bằng điểm trung bình phim). Baseline, MostPop, Item-CF tất định nên độ lệch chuẩn bằng 0.\par}
+\end{frame}
+
+\begin{frame}{Backup B -- Kết luận có bền vững không?}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.55\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{by_activity_ndcg.png}\par
+      \vspace{1mm}
+      {\footnotesize ClusterPop vượt MostPop có ý nghĩa ở cả 3 mức hoạt động (+0,027; +0,046; +0,041).\par}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \begin{block}{Cụm trên vector ẩn $p_u$ (NDCG@10)}
+        \begin{itemize}\setlength{\itemsep}{0.5mm}\footnotesize
+          \item Cluster-Aware MF 0,0951 (cụm thể loại 0,0885) $<$ Global MF 0,0971.
+          \item ClusterPop 0,1889 $<$ cụm thể loại 0,2161.
+        \end{itemize}
+      \end{block}
+      \vspace{1mm}
+      \begin{block}{Độ nhạy $k = 3$ (\texttt{n\_init = 50})}
+        \begin{itemize}\setlength{\itemsep}{0.5mm}\footnotesize
+          \item H1: Cluster-Aware MF $-$ Global MF $= -0{,}0131$
+          \item H2: ClusterBias MF $-$ Global MF $= -0{,}0008$
+          \item H3: ClusterPop 0,2130 $>$ MostPop 0,1784
         \end{itemize}
       \end{block}
     \end{column}
   \end{columns}
 \end{frame}
 
-% ==============================================================================
-% 15. CẢM ƠN
-% ==============================================================================
-\begin{frame}
-  \centering
-  \vspace{24mm}
-  {\color{Navy}\bfseries\fontsize{26}{30}\selectfont
-  Cảm ơn thầy và các bạn\\đã chú ý lắng nghe!\par}
+\begin{frame}{Backup C -- Vì sao MF, NCF, Item-CF kém MostPop?}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{1. Hàm mất mát không khớp bài toán}
+        \small MF và NCF học MSE theo từng điểm trên các cặp (user, phim) \emph{đã có} đánh giá, không có mẫu âm. Mô hình đoán đúng điểm phim đã xem, nhưng khi xếp hạng $\sim$3.600 phim chưa xem, vài phim ít người xem được đoán điểm cao là đủ chiếm top-10.
+      \end{block}
+      \vspace{1.5mm}
+      \begin{block}{2. Thiên lệch độ phổ biến}
+        \small Người dùng MovieLens chủ yếu chấm phim nổi tiếng, nên phim ``được thích'' trong test cũng phổ biến. MostPop (Novelty 1,76) được lợi trực tiếp.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{3. Item-CF không có shrinkage}
+        \small Chỉ cần 2 user chung là thành láng giềng; trung bình có trọng số không co về trung bình. Phim đuôi dài dễ đạt điểm dự đoán 5,0 $\Rightarrow$ Coverage 86,9\%, Novelty 4,57, nhưng NDCG@10 chỉ 0,0342.
+      \end{block}
+      \vspace{1.5mm}
+      \begin{block}{Hướng khắc phục}
+        \small Hàm mất mát xếp hạng (BPR) với mẫu âm, mô hình đồ thị (LightGCN), hệ số co cho Item-CF, hoặc kết hợp ClusterPop với MF.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Backup D -- Công thức chấm điểm thực tế của API}
+  \begin{block}{Người dùng mới (\texttt{POST /recommend/cold-start}, chế độ cụm)}
+    \small Hồ sơ mục tiêu $= 0{,}8\times$ hồ sơ cá nhân $+\,0{,}2\times$ tâm cụm (trọng số IDF theo thể loại).
+    \[
+      \text{score} = 0{,}38\,\text{genre} + 0{,}27\,\text{latent} + 0{,}18\,\text{quality} + 0{,}17\,\text{pop}_{\text{cụm}} + \underbrace{0{,}04\min\!\left(1, \tfrac{\text{Lift}-1}{3}\right)}_{\text{luật kết hợp}} - \text{phạt Horror}
+    \]
+  \end{block}
+  \vspace{1.5mm}
+  \begin{block}{Phim Việt / chiếu rạp (\texttt{GET /recommend/new-releases})}
+    \small Embedding E5 đã trừ vector trung bình; $\text{sem} = 0{,}55\cos(e_i, \bar e_u) + 0{,}45\max_s \cos(e_i, e_s)$.
+    \[
+      \text{score} = 0{,}40\,\text{sem} + 0{,}25\,\text{genre} + 0{,}15\,\text{lang} + 0{,}12\,\text{quality}_{\text{Bayes}} + 0{,}08\,\text{pop} + \text{status} - \text{phạt}
+    \]
+    \small Sau đó xếp lại bằng MMR ($\lambda = 0{,}75$), chia suất theo nhóm phim mồi, Kids Guard khi gu là phim thiếu nhi.
+  \end{block}
 \end{frame}
 
 \end{document}
