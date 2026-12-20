@@ -1,150 +1,148 @@
-# Nhận xét & Đề xuất cải thiện Báo cáo — MovieSeg
+# Review báo cáo MovieSeg và đề xuất cải thiện mã nguồn
 
-- **Tài liệu rà soát:** `docs/report/report.tex` (1.137 dòng), `docs/report/report.pdf` (42 trang), `docs/report/make_figures.py`, cùng các ảnh trong `docs/report/figures/`.
-- **Phiên bản đối chiếu:** Commit `4cee43e` trên nhánh `main` (so khớp trực tiếp với `src/`, `api/main.py`, `tests/`, `models/artifacts/`, `results/`, `notebooks/` và `docs/milestone3_qa_signoff.md`).
+Rà soát ngày 20/12/2026 trên `main`, commit `e06816d`. Số trang dưới đây theo số in trong [báo cáo PDF](report/report.pdf), tương ứng với [nguồn LaTeX](report/report.tex). Phần trình bày và kịch bản thực hành có [bản review riêng](review_slides.md).
 
----
+## 1. Kết luận sau khi đối chiếu
 
-## 1. Đánh giá tổng quan
+**Có thể giữ kết luận chính của H1–H5. Cần sửa phần suy rộng từ thí nghiệm sang ứng dụng trước khi nộp.** Đặc biệt, kết quả MMR trong Hình VI.6 tái lập được, nhưng cấu hình đang phục vụ người dùng cho kết quả khác. Hai điểm còn lại cần xử lý sớm là phạm vi của Kids Guard và khả năng loại phim đã xem trên máy mới.
 
-### Điểm mạnh nổi bật
-- **Mạch nghiên cứu chặt chẽ và rõ mục tiêu:** Cấu trúc xuyên suốt theo 3 câu hỏi nghiên cứu (RQ1–RQ3) và 5 giả thuyết cố định trước (H1–H5), gắn kết trực tiếp từ phần dữ liệu → phân cụm → luật kết hợp → 8 mô hình → ứng dụng web.
-- **Thái độ khoa học trung thực, thuyết phục:** Dám báo cáo kết quả âm (bác bỏ H5, phân cụm tách biệt yếu với `Silhouette = 0,191`, cụm Horror nhỏ dễ sinh luật nhiễu), và ở commit `4cee43e` đã bổ sung rất kịp thời lưu ý rằng biến thể NCF chỉ có nhánh MLP + học MSE.
-- **Đánh giá thống kê nghiêm túc:** Lặp 3 seed, dùng Wilcoxon signed-rank ghép cặp theo user, bootstrap KTC 95% (1.000 lần), hiệu chỉnh đa kiểm định Holm ($\alpha = 0{,}05$), kèm các thí nghiệm đối chứng độ nhạy ($k = 3$, cụm không gian ẩn $p_u$, `n_init = 50`).
-- **Tính hoàn thiện sản phẩm cao:** Hệ thống web FastAPI + Next.js chạy offline, đồng bộ artifact với notebook và có bảng đo độ trễ phục vụ thực tế (`p50 / p95`).
-- **Hình thức tổng thể sạch sẽ:** Bìa chuẩn mẫu Trường ĐH Công nghệ – ĐHQGHN, bảng dùng `booktabs`, hình vẽ dạng vector PDF sắc nét.
+Bản hiện tại đã phân biệt `n_init=10` với phép thử 50 lần khởi tạo, sửa công thức Item-CF, bổ sung độ lệch chuẩn, khoảng tin cậy, hiệu chỉnh Holm và giải thích ví dụ Matrix. Nên giữ các thay đổi này. Từ 144.960 dòng trong [per_user_metrics.parquet](../models/artifacts/per_user_metrics.parquet), tính trung bình NDCG@10 theo từng seed rồi lấy trung bình và độ lệch chuẩn mẫu của ba seed cho kết quả khớp [metrics.json](../models/artifacts/metrics.json) ở cả tám mô hình.
 
-### Điểm cốt lõi cần khắc phục trước khi nộp
-Dù nội dung cốt lõi tốt, khi đối chiếu chéo từng dòng mã nguồn, artifact và trang PDF đã xuất bản, vẫn còn **6 lỗi mâu thuẫn sự thật/số liệu với mã nguồn (P0)**, **5 nhóm điểm thiếu về học thuật/biểu đồ (P1)** và một số **lỗi dàn trang LaTeX (P2)** (trang cô nhi 4 dòng, ngắt từ lỗi trong `\path`, hình minh họa bị đẩy sau mục kiểm thử).
+| Ưu tiên | Vị trí | Việc cần làm |
+|---|---|---|
+| P0 | VI.9, VIII.2, slide 12 | Tách kết quả MMR với 40 và 150 ứng viên. Ghi rõ cấu hình nào được dùng khi demo. |
+| P0 | VII.1–VII.2, README, demo | Phát hiện thiếu dữ liệu validation và thu hẹp cam kết về lọc độ tuổi. |
+| P1 | III.1, III.4, VI.2–VI.8 | Ghi đúng tập ứng viên, mẫu đánh giá và giới hạn suy luận của từng thí nghiệm. |
+| P1 | IV–V, VII.2 | Bổ sung kiểm tra độ ổn định, số giỏ giao dịch, công thức thực tế và điều kiện áp dụng. |
+| P2 | VII.3–VII.4, quy trình tái lập | Chọn ảnh có thể đọc được, ghi điều kiện đo độ trễ, kiểm soát phiên bản môi trường. |
 
----
+## 2. P0 — Ba vấn đề ảnh hưởng trực tiếp đến demo
 
-## 2. P0 — Lỗi mâu thuẫn với mã nguồn & dữ liệu (Cần sửa ngay)
+### 2.1. MMR thay đổi đáng kể khi tăng số ứng viên
 
-### P0.1. Sai tuyên bố "`Pipeline vì vậy dùng n_init = 50`"
-- **Vị trí:** `docs/report/report.tex` (Mục IV.2, dòng 583; `report.pdf` trang 14 / PDF trang 22).
-- **Nội dung hiện tại:** *"Khi tăng lên `n_init = 50`, ARI trung bình đạt 0,998 và cả 10/10 seed đều tìm thấy cụm Horror. **Pipeline vì vậy dùng `n_init = 50`.**"*
-- **Thực tế trong mã nguồn & artifact:**
-  - `src/clustering.py` (dòng 218): mặc định `fit_best_clustering(..., n_init: int = 10)`.
-  - `src/train.py` (dòng 253): gọi `fit_best_clustering(...)` không truyền `n_init` → dùng `n_init = 10`.
-  - `models/artifacts/cluster_model.joblib`: kiểm tra `get_params()` xác nhận `'n_init': 10`.
-  - `tests/test_clustering_rq1.py`: có test `test_fit_best_clustering_default_n_init_unchanged` bảo vệ mặc định `10`.
-  - Thực tế `n_init = 50` chỉ được chạy trong thí nghiệm kiểm tra ổn định (`notebooks/02_clustering.ipynb`) và kiểm tra độ nhạy (`src/cluster_sensitivity.py`).
-- **Cách sửa đề xuất:** Không sửa artifact đã đóng băng; chỉnh câu văn cho trung thực với code:
-  > *"Với `n_init = 10`, các seed 0, 1, 2 của pipeline chính đều hội tụ về nghiệm có cụm Horror; thí nghiệm kiểm tra ổn định (`notebooks/02_clustering.ipynb`) và độ nhạy (`src/cluster_sensitivity.py`) xác nhận việc nâng lên `n_init = 50` đưa ARI 10 seed lên 0,998 (10/10 seed tìm thấy cụm Horror) và giữ nguyên kết luận H1–H3."*
+**Trang 24–25 và 32.** [eval_mmr.py](../src/eval_mmr.py#L140) gọi `candidate_pool_size(10)` và lấy 40 phim. [API](../api/main.py#L1367) dùng tối thiểu 150 phim để giữ thứ tự khi tải thêm đến 50. [rerank.py](../src/rerank.py#L318) dùng độ liên quan theo hạng `1 − rank/M` khi mô hình chỉ cung cấp danh sách như ClusterPop. Tăng M từ 40 lên 150 làm chênh lệch điểm giữa hai hạng liên tiếp nhỏ đi, nên cùng λ có thể tạo thứ tự rất khác.
 
-### P0.2. Công thức Item-CF ở Chương II không khớp cài đặt `src/itemcf.py`
-- **Vị trí:** `docs/report/report.tex` (Mục II.3.2, dòng 375–385; `report.pdf` trang 6 / PDF trang 14).
-- **Nội dung hiện tại:** Viết độ tương đồng cosine trên điểm thô $r_{ui}$:
-  $$\text{sim}(i, j) = \frac{\sum_u r_{ui} r_{uj}}{\sqrt{\sum_u r_{ui}^2}\sqrt{\sum_u r_{uj}^2}}$$
-  và mẫu số $\sum_{j \in N(i)} |\text{sim}(i, j)|$.
-- **Thực tế trong `src/itemcf.py` (dòng 55–138):**
-  - Dùng **Adjusted Cosine** (trừ trung bình theo người dùng: $\tilde r_{ui} = r_{ui} - \bar r_u$).
-  - Chỉ giữ các láng giềng có **$\text{sim}(i, j) > 0$** và có tối thiểu **`min_common_users = 2`** người dùng chấm chung trước khi chọn top `k_neighbors = 20`.
-  - Khi không có láng giềng khớp lịch sử user, mô hình fallback theo thứ tự `item_mean → user_mean → global_mean`.
-- **Cách sửa đề xuất:** Đổi công thức Mục II.3.2 sang **Adjusted Cosine** ($\tilde r_{ui} = r_{ui} - \bar r_u$), bổ sung điều kiện $\text{sim}(i, j) > 0$, ít nhất 2 người dùng chấm chung, và ghi rõ cơ chế fallback.
+Đối chiếu trên **cùng 6.017 người, seed mô hình 0, ClusterPop, top-10, loại train + validation**. ILD là trung bình khoảng cách Jaccard thể loại giữa 45 cặp phim trong mỗi danh sách.
 
-### P0.3. Sai số lượng ca kiểm thử `pytest` và số tệp kiểm thử
-- **Vị trí:** `docs/report/report.tex` (Mục I.1.3, dòng 257 / trang 2 và Mục VII.4, dòng 1020 / trang 28).
-- **Nội dung hiện tại:** Ghi **`177 ca kiểm thử pytest`** và **`177 ca trong 21 tệp`**.
-- **Thực tế trong repo:**
-  - Số tệp kiểm thử (`tests/test_*.py`): **20 tệp** (không phải 21).
-  - Số ca kiểm thử thu thập bởi `pytest --collect-only -q`: **201 ca** (chạy thực tế: **198 passed, 3 skipped** khi môi trường không cài `numba`; `docs/milestone3_qa_signoff.md` cũng ghi **198 passed**).
-- **Cách sửa đề xuất:** Sửa đồng nhất thành **201 ca kiểm thử trong 20 tệp** (hoặc **198 ca đạt** kèm chú thích 3 ca tối ưu `numba` tự bỏ qua nếu không cài `numba`), đồng bộ với slide và biên bản QA.
+| Cách chạy | λ | M | NDCG@10 | ILD |
+|---|---:|---:|---:|---:|
+| Gốc, không xếp lại | 1,00 | 40 | 0,2160 | 0,7110 |
+| Chạy lại `src.eval_mmr` | 0,75 | 40 | 0,2164 | 0,7305 |
+| Gọi trực tiếp `get_recommendations` theo cấu hình giao diện | 0,75 | 150 | 0,2059 | 0,7835 |
 
-### P0.4. Mâu thuẫn số nhóm mô hình ở Mục VI.1
-- **Vị trí:** `docs/report/report.tex` (Mục VI.1, dòng 689; `report.pdf` trang 18 / PDF trang 26).
-- **Nội dung hiện tại:** *"Dự án so sánh tám mô hình, **chia thành ba nhóm** (Bảng VI.1)."*
-- **Thực tế:** Bảng VI.1 ngay bên dưới chỉ chia thành **2 nhóm** (*Không dùng cụm* và *Dùng cụm*).
-- **Cách sửa đề xuất:** Sửa thành *"chia thành hai nhóm"* hoặc tách Bảng VI.1 thành đúng 3 nhóm: *(1) Độ lệch & độ phổ biến cơ sở (Baseline, MostPop)*, *(2) Lọc cộng tác không dùng cụm (Item-CF, Global MF, NCF)*, *(3) Mô hình dùng cụm (Cluster-Aware MF, ClusterBias MF, ClusterPop)*.
+Hai dòng đầu khớp [CSV gốc](../results/mmr_tradeoff.csv). Dòng cuối là phép đo bổ sung trong lần review này. So với danh sách gốc, cấu hình giao diện tăng ILD khoảng 0,073 và giảm NDCG@10 khoảng 4,7% tương đối. Đây là kết quả mô tả trên một seed. Chưa có kiểm định cho mức giảm này.
 
-### P0.5. Mâu thuẫn kết luận H1 giữa Báo cáo và Kịch bản Demo 3 phút
-- **Vị trí:** `docs/report/report.tex` (Bảng I.1 trang 2, Bảng VI.3 trang 20) đối chiếu với `docs/demo_script_3min.md` (dòng 45).
-- **Vấn đề:** Báo cáo phát biểu H1 theo chiều âm (*"Cluster-Aware MF kém hơn Global MF"*) nên kết luận **"Ủng hộ"** (hiệu `-0,0086`). Tuy nhiên `docs/demo_script_3min.md` lại ghi **"H1 bác bỏ"**. Ngoài ra, trong Bảng VI.3, việc H1 có hiệu âm (`-0,0086`) nhưng ghi *"Ủng hộ"* trong khi H5 có hiệu âm (`-0,0186`) lại ghi *"Bác bỏ"* dễ gây nhầm lẫn nhanh cho người chấm.
-- **Cách sửa đề xuất:**
-  1. Cập nhật ngay `docs/demo_script_3min.md` cho khớp báo cáo (*"H1 được ủng hộ: tách cụm làm giảm NDCG@10"*).
-  2. Trong Bảng VI.3, ghi rõ `Ủng hộ (kém hơn)` ở dòng H1 để đồng bộ với Slide 9 và tránh hiểu lầm dấu.
+**Câu thay cho đoạn cuối VI.9**
 
-### P0.6. Các điểm chưa khớp giữa văn bản, bảng và ảnh chụp giao diện
-1. **Chỉ số Hopkins (`0,750` vs `0.7477`):** Văn bản (Tóm tắt, Mục IV.1, VIII.1) ghi `0,750` (trung bình 5 lần lặp trong `models/artifacts/rq1_clustering.json`: `0.7499 ± 0.0043`), trong khi ảnh `Hình VII.2` (`demo_eda.png`, trang 29) hiển thị `H = 0.7477` (1 lần chạy `random_state=42` từ `src/generate_v1_extras.py`). → **Bổ sung 1 câu chú thích** dưới Mục IV.1 hoặc Hình VII.2 để giải thích sự chênh lệch làm tròn/lặp mẫu này.
-2. **Ví dụ luật Matrix (`Lift 1,55` vs `Lift 1,92`):** Mục VII.2.1 (trang 27) lấy ví dụ `"Matrix ⇒ Star Wars IV (Lift 1,55)"`, trong khi ảnh `Hình VII.4` (`demo_recommend.png`, trang 30) ngay sau đó hiển thị **`Matrix, The (1999) ⇒ Terminator 2: Judgment Day (1991) (Lift 1.92×)`**. Hơn nữa cả hai luật này đều thuộc tập luật toàn cục (`global_rules.parquet`), không phải luật riêng Cụm #0. → **Đổi ví dụ trong Mục VII.2.1 sang `Matrix ⇒ Terminator 2 (Lift 1,92)`** (khớp ảnh minh họa) và ghi rõ là luật kết hợp toàn cục khi Cụm #0 không có luật riêng cho `Matrix`.
-3. **Thiếu endpoint trong Bảng VII.1 (trang 27):** Backend `api/main.py` có 11 route, nhưng Bảng VII.1 bỏ sót **`GET /users/{id}/history`** (dùng cho tab *Người dùng mẫu*). → Bổ sung vào Bảng VII.1.
-4. **Chú thích số lượt đo độ trễ ở Bảng VII.2 (trang 28):** Tiêu đề ghi `(10 lượt mỗi kịch bản)`, nhưng theo `docs/milestone3_qa_signoff.md` dòng 40, dòng cuối (`user_id=4277`, 1.014 phim thích) chỉ đo **5 lượt**; đồng thời số chữ số thập phân không đồng nhất (`3,85 ms` so với `35,1 ms`). → Ghi chú `(10 lượt; riêng kịch bản cuối 5 lượt)` và chuẩn hóa cùng 1 hoặc 2 chữ số thập phân.
-5. **RMSE/MAE của MostPop & ClusterPop (`--` vs `0.9771`):** Bảng VI.2 (trang 19) ghi `--` cho RMSE/MAE của 2 mô hình này, nhưng `Hình VII.5` (`demo_models.png`, trang 30) hiện `0.9771 ± 0.0000` / `0.7802 ± 0.0000`. → Thêm ghi chú chân Bảng VI.2: *"MostPop và ClusterPop là mô hình xếp hạng nên để `--`; trên giao diện hiển thị RMSE tham chiếu tính theo điểm trung bình phim (`0,9771`)."*
+> Với 40 ứng viên ở seed 0, λ = 0,75 tăng độ đa dạng và giữ NDCG@10 gần mức ban đầu. Giao diện dùng 150 ứng viên để hỗ trợ phân trang. Khi áp dụng cấu hình này cho ClusterPop, độ đa dạng tăng thêm và NDCG@10 giảm còn 0,2059. Cần chọn λ theo mục tiêu của cấu hình triển khai.
 
----
+**Cách tái hiện.** Chạy từ thư mục gốc với dữ liệu đã chia sẵn. Lệnh đầu ghi vào thư mục tạm trên Linux. Đoạn sau gọi hàm xử lý API với nhãn test chỉ dùng để chấm kết quả.
 
-## 3. P1 — Nội dung học thuật & Biểu đồ cần bổ sung / cải thiện
+```bash
+python -m src.eval_mmr --lambdas 1 0.75 --out /tmp/movieseg-mmr-review.csv
+```
 
-### P1.1. Bảng VI.2 thiếu `± độ lệch chuẩn` dù Mục VI.2 đã cam kết
-- **Vị trí:** Mục VI.2 (dòng 725) ghi *"báo cáo trung bình ± độ lệch chuẩn"*, nhưng Bảng VI.2 (trang 19) chỉ có cột giá trị trung bình.
-- **Đề xuất:** Bổ sung `± std` (ít nhất cho các cột chính như `RMSE`, `NDCG@10` — hoặc thu nhỏ cỡ chữ `\scriptsize` / trình bày dạng 2 dòng trong ô `mean` / `± std` để giữ vừa khổ A4). Ngoài ra, ở Bảng VI.3 (H1–H5, trang 20), nên:
-  - Thêm cột **$p_{\text{Holm}}$** (và có thể thêm `rank-biserial r`) để minh chứng đầy đủ cho kiểm định Wilcoxon + Holm.
-  - Ghi KTC 95% của **H2** tới 4 chữ số thập phân (`[-0,0010; +0,00003]` kèm `p_Holm = 0,929`) thay vì `[-0,001; 0,000]` vốn trông dễ nhầm là sát biên 0.
+```python
+from itertools import combinations
+import numpy as np
+import pandas as pd
+from api.main import artifacts, get_recommendations
 
-### P1.2. Hoàn thiện công thức, siêu tham số và cơ sở lý thuyết còn khuyết
-- **Công thức `ClusterPop` (Mục II.3.1, trang 6):** Hiện chỉ viết tỷ lệ thích thuần túy trong cụm. Thực tế `src/recsys.py` và `src/tune_cluster.py` định nghĩa mô hình pha trộn $s(u,i) = w \cdot \text{share}_c(i) + (1 - w)\cdot \text{share}_{\text{global}}(i)$ với $w \in \{0; 0{,}25; 0{,}5; 0{,}75; 1{,}0\}$ và tập validation chọn $w^* = 1{,}0$. Nên trình bày công thức tổng quát ở Chương II rồi giải thích ở Chương VI vì sao rút gọn về $w = 1{,}0$.
-- **Công thức `Baseline` (Mục II.3.1, trang 6):** Nên ghi thêm công thức $b_u = \frac{\sum_{i \in I_u}(r_{ui} - \mu - b_i)}{|I_u| + \beta}$ cho đủ cặp với $b_i$.
-- **Thiếu siêu tham số tinh chỉnh ở Mục VI.1 (trang 18):**
-  - `Cluster-Aware MF` thiếu `reg = 0,005`.
-  - `ClusterBias MF` nên nêu đủ dùng chung cấu hình nền `16 nhân tố, lr = 0,01, reg = 0,005, 14 epoch` và $\lambda_c = 2{,}0$.
-  - `NCF` nên bổ sung `lr = 0,001`, `weight_decay = 10^{-4}`, `25 epoch` (đồng bộ `models/artifacts/ncf_timing.json`).
-  - Rất nên ghi chú trung thực cảnh báo **`edge_of_grid`** từ `models/artifacts/tuning.json` (`reg = 0,005` nằm ở biên dưới, `lambda_c = 2,0` nằm ở biên trên) — đây là chi tiết học thuật rất đáng điểm cộng.
-- **Giải thích `Hopkins` đối chứng `0,688` (Mục II.1.2 / IV.1):** Người đọc quen lý thuyết $H \approx 0{,}5$ cho dữ liệu ngẫu nhiên sẽ thắc mắc tại sao đối chứng xáo trộn lại ra `0,688`. Nên giải thích ngắn trong 2 câu: công thức cài đặt dùng khoảng cách Euclid bậc 1 (không mũ $d = 18$) và phân bố thực tế lệch về các góc của đơn hình 18 chiều, nên so sánh với **đối chứng xáo trộn giữ phân bố biên** (`0,750` vs `0,688`) là cách đánh giá công bằng.
-- **Lỗ hổng cơ sở lý thuyết ở Chương II:** Báo cáo có dùng **Chi-square & Cramér's V** (Chương III), **PCA** và **GMM / Agglomerative / DBSCAN** (Chương IV), **Multilingual E5 embedding & TF-IDF** (Chương VII), nhưng Chương II chưa có mô tả ngắn (mỗi kỹ thuật 3–5 dòng là đủ) cho các thành phần này.
+test = pd.read_parquet("data/processed/test.parquet")
+truth = test[test.rating >= 4].groupby("user_id").movie_id.agg(set)
+genres = {i: set(m["genres"].split("|")) for i, m in artifacts["movies_dict"].items()}
+discount = 1 / np.log2(np.arange(2, 12))
+scores = []
+for user, liked in truth.items():
+    out = get_recommendations(int(user), k=10, model="cluster_popularity", mmr_lambda=0.75)
+    ids = [m["movie_id"] for m in out["recommendations"]]
+    ndcg = discount @ [int(i in liked) for i in ids] / discount[:len(liked)].sum()
+    ild = np.mean([1 - len(a & b) / len(a | b)
+                   for a, b in combinations([genres[i] for i in ids], 2)])
+    scores.append((ndcg, ild))
+print(len(scores), np.mean(scores, axis=0))
+```
 
-### P1.3. Đào sâu phân tích cơ chế ở Chương VI, VII và VIII (đón đầu câu hỏi phản biện)
-1. **Giải thích sâu hơn nghịch lý "RMSE tốt nhưng NDCG@10 thấp" (Mục VI.3 & VIII.2):**
-   - Bổ sung giải thích rõ về **điểm khác biệt giữa hàm mất mát pointwise MSE trên điểm tường minh và bài toán xếp hạng Top-K** (không có negative sampling, nên các mô hình MF/NCF dự đoán rất sát điểm cho những phim user *đã xem*, nhưng khi chấm trên toàn bộ ~3.600 phim chưa xem dễ bị sai số cực đại đẩy phim ít người xem lên top-10).
-   - Giải thích **vì sao Item-CF có Coverage 86,9% và Novelty 4,57 nhưng NDCG@10 chỉ 0,0342**: trong `src/itemcf.py`, ngưỡng `min_common_users = 2` kết hợp dự đoán trung bình trọng số không có shrinkage khiến các phim đuôi dài có ít lượt đánh giá cao dễ đạt điểm dự đoán xấp xỉ 5,0 và chiếm chỗ Top-10.
-2. **Đưa kết quả so sánh thước đo khoảng cách vào Chương IV:** Theo `docs/milestone3_qa_signoff.md` và `notebooks/02_clustering.ipynb`, nhóm đã kiểm chứng tương quan cặp giữa các thước đo khoảng cách (`Cosine` vs `Euclid L1` có Spearman $\rho = 0{,}9429$, trong khi `Pearson = 0,8554` và `Jaccard = 0,5506`), nhưng báo cáo chưa đưa phát hiện rất hay này vào Mục IV.3.
-3. **Mô tả định lượng hơn cơ chế chấm điểm trong Chương VII (`api/main.py`):** Hiện Mục VII.2.1–VII.2.3 chỉ mô tả bằng lời khá sơ lược. Nên thêm 2 công thức trọng số thực tế đang chạy:
-   - Cold-Start MovieLens (`cluster`): $0{,}38\,\text{genre} + 0{,}27\,\text{latent} + 0{,}18\,\text{quality} + 0{,}17\,\text{cluster\_pop}$ (pha hồ sơ `80% cá nhân + 20% tâm cụm`, cộng tối đa `+0,04` từ luật FP-Growth, trừ phạt rò rỉ Horror).
-   - TMDB cá nhân hóa: $0{,}40\,\text{semantic} + 0{,}25\,\text{genre} + 0{,}15\,\text{lang} + 0{,}12\,\text{quality} + 0{,}08\,\text{pop}$ kèm **Mean + Max pooling (`0,55 / 0,45`)** trên embedding `multilingual-e5-small` đã mean-center và điểm chất lượng Bayesian.
+**Đề xuất code.** Dùng chung hàm chọn số ứng viên và cách tính độ liên quan cho đánh giá và phục vụ. Giữ M cố định cho các trang 10–50. Xuất thêm M, cách tính điểm và giới hạn series vào CSV. Chọn λ trên validation trước khi báo cáo test. Tách thử nghiệm bật/tắt giới hạn series tại cùng λ vì hiện hai yếu tố thay đổi cùng lúc ở ngưỡng 0,75.
 
-### P1.4. Bổ sung 2 mục chuẩn của báo cáo đồ án (UET – AIT3003)
-- **Bảng phân công công việc và tỷ lệ đóng góp của 5 thành viên:** Bìa báo cáo có 5 thành viên nhưng toàn văn chưa có bảng phân công nhiệm vụ (EDA, phân cụm, luật kết hợp, MF & Cluster signals, Item-CF & NCF, MMR & Embedding, Backend/Frontend, Báo cáo/Slide).
-- **Danh mục chữ viết tắt (sau Danh mục bảng):** Liệt kê ngắn các ký hiệu xuất hiện dày đặc (`ARI`, `API`, `DB`, `EDA`, `GMM`, `ILD`, `KTC`, `MAE`, `MF`, `MMR`, `NCF`, `NDCG`, `PCA`, `RMSE`, `RQ`, `SGD`, `TMDB`).
+**Kiểm tra sau sửa.** Với cùng mô hình, seed, M, λ và danh sách loại trừ, so sánh chính xác 10 ID theo thứ tự giữa hai đường chạy. Kiểm tra thêm 10 ID đầu của k = 50. Làm riêng cho ClusterPop và Global MF vì hai mô hình dùng điểm liên quan khác nhau.
 
-### P1.5. Cải thiện trực quan 5 biểu đồ (`docs/report/make_figures.py`) và ảnh chụp UI
-| Hình | Trang PDF | Vấn đề nhìn thấy trực tiếp trên PDF | Đề xuất sửa |
-|---|---|---|---|
-| **Hình VI.4** (`cold_start.pdf`) | tr. 23 (PDF 31) | **Hộp legend đè trực tiếp lên 2 đường `Hồ sơ cụm` và `Phổ biến trong cụm`** | Đặt legend xuống dưới khung hình (`bbox_to_anchor=(0.5, -0.22)`) hoặc hạ `ylim` xuống `0.36` và đặt `loc="lower left"` |
-| **Hình VI.6** (`mmr_tradeoff.pdf`) | tr. 25 (PDF 33) | Nhãn `λ=1.00` (trái) **đè lên đường đỏ**; nhãn `λ=0.50` (phải) chạm mép khung | Tùy chỉnh `xytext` theo từng điểm (VD `λ=1.00` đặt phía dưới-phải `(4, -10)`) và nới `xlim` thêm ~8% |
-| **Hình IV.1** (`k_selection.pdf`) | tr. 13 (PDF 21) | Nhãn trục y giữa hai subplot (`Davies-Bouldin` và `Cụm nhỏ nhất`) nằm sát nhau | Tăng `wspace` (`fig.subplots_adjust(wspace=0.42)` hoặc `constrained_layout=True`) |
-| **Hình VI.1** (`model_comparison.pdf`) | tr. 19 (PDF 27) | `Baseline (0.0727)` nằm dưới cùng, dưới cả `Item-CF (0.0342)` và `NCF (0.0499)` nên không đơn điệu | Sắp xếp lại danh sách `order` tăng dần theo `NDCG@10` (`itemcf, ncf, baseline, cluster_aware_mf, ...`) |
-| **Hình IV.2** (`pca_clusters.pdf`) | tr. 15 (PDF 23) | Trục `PC1`, `PC2` thiếu `% phương sai giải thích`; chưa giải thích lý do chỉ vẽ mẫu 744/6.040 user | In thêm `(XX.X%)` lên nhãn trục PC1/PC2 và thêm 1 câu giải thích về tập mẫu phân tầng 744 user |
-| **Hình VII.2–VII.5** (UI) | tr. 29–30 (PDF 37–38) | Chưa có ảnh **Tab 3 (Luật kết hợp)** và chưa có ảnh **khối TMDB (Phim Việt / chiếu rạp)** | Chụp bổ sung phần khối TMDB (hoặc chụp kịch bản đa gu / Kids Guard) vì đây là điểm nhấn của Chương VII |
+### 2.2. Bản clone mới có thể gợi ý lại phim đã chấm dù báo Online
 
----
+[.gitignore](../.gitignore) bỏ qua `data/*`. [Hướng dẫn chạy nhanh](../README.md) chỉ yêu cầu các mô hình đã lưu. Khi thiếu hoặc không đọc được `val.parquet`, [load_artifacts](../api/main.py#L249) dùng từ điển rỗng. [Health check](../api/main.py#L1438) vẫn trả `healthy` và [giao diện](../ui/src/app/page.tsx#L435) hiện Online. Lịch sử train còn phụ thuộc vào `itemcf_model.user_ratings` ngay cả khi chọn mô hình khác.
 
-## 4. P2 — Dàn trang LaTeX, vệ sinh mã nguồn & tài liệu tham khảo
+Thử bỏ riêng lịch sử validation của người dùng 42 trong bộ nhớ, giữ ClusterPop, k = 10, λ = 0,75. Số phim loại trừ giảm từ **185 xuống 162**. Bảy phim trong top-10 đã có trong validation, gồm các ID `1196, 1214, 1580, 2916, 1270, 1198, 593`. Khôi phục lịch sử thì không còn phim trùng. Thiếu `test.parquet` ảnh hưởng cờ đối chiếu `in_test_liked`, cần tách khỏi điều kiện tạo gợi ý.
 
-1. **Xử lý các trang bị cô nhi / trống quá nhiều trong `report.pdf`:**
-   - **Trang v (PDF trang 6):** Mục lục bị tràn chỉ **6 dòng** sang trang thứ 3 (85% trang trắng). → Giảm nhẹ `\cftbeforechapskip` (VD `4pt`) hoặc đặt `\setcounter{tocdepth}{1}` để Mục lục nằm gọn trong 2 trang.
-   - **Trang 9 (PDF trang 17):** Chỉ **4 dòng cuối** của Mục II.5 tràn sang trang 9 (90% trang trắng). → Nguyên nhân chính là lệnh `\vspace{0.5cm}` được chèn thủ công sau hầu hết mọi `\subsection{...}` trong Chương I–VII (gây khoảng cách lớn bất thường giữa tiêu đề mục con và đoạn văn, trong khi `\section` không có). Xóa toàn bộ `\vspace{0.5cm}` thủ công sau `\subsection` (nếu cần thì chỉnh chuẩn bằng gói `titlesec`) sẽ vừa đều đẹp hơn, vừa kéo gọn 4 dòng này về trang 8.
-   - **Trang 29–30 (PDF trang 37–38):** 4 ảnh giao diện của Mục VII.3 dùng `\begin{figure}[p]` nên bị đẩy ra **sau** Mục VII.4 (trang 28), làm đứt mạch đọc. → Chèn `\clearpage` trước `\section{Hiệu năng và kiểm thử}` hoặc đặt 2 hình gọn trong Mục VII.3 trước khi sang Mục VII.4.
-2. **Sửa lỗi ngắt từ xấu do `xurl` trong `\path{...}`:**
-   - Trang 18 (dòng 714): `src/tune_cluster.py` bị ngắt thành `sr` / `c/tune_cluster.py`.
-   - Trang 27 (dòng 960): `vn_embeddings.npy` bị ngắt thành `vn_embedding` / `s.npy`.
-   - → Bọc `\mbox{\texttt{...}}` hoặc thay `xurl` bằng `url` (chỉ ngắt tại `/`, `.`, `_`) để không bao giờ cắt đôi chữ cái thường.
-3. **Liên kết `localhost` trong PDF:** Trang 26 (dòng 922) dùng `\url{http://127.0.0.1:8000}` tạo đường link xanh có thể bấm vào địa chỉ cục bộ. Nên đổi sang `\texttt{http://127.0.0.1:8000}`.
-4. **Chuẩn hóa dấu thập phân trong mã nguồn:** Trong văn xuôi tiếng Việt dùng dấu phẩy (`0,01`) là đúng chuẩn, nhưng bên trong `\code{...}` nên dùng dấu chấm theo cú pháp Python (`\code{lr = 0.01}`, `\code{reg = 0.005}`) thay vì `\code{lr = 0,01}`.
-5. **Vệ sinh file & bình luận LaTeX:**
-   - Sửa bình luận đánh số chương bị lệch trong `report.tex` (hiện Chương V ghi `% CHƯƠNG IV`, Chương VI ghi `% CHƯƠNG V`, Chương VII ghi `% CHƯƠNG VI`, Chương VIII ghi `% CHƯƠNG VII`).
-   - Dọn file ảnh thừa `docs/report/figures/cluster_sizes.pdf` (được `make_figures.py` tạo ra nhưng không hề chèn vào báo cáo) hoặc chèn vào Mục IV.4 nếu thấy cần thiết.
-   - Xóa macro `\TODO` không còn dùng trước khi nộp bản cuối.
-6. **Chuẩn hóa Tài liệu tham khảo (trang 33–34):**
-   - Đồng nhất quy tắc liệt kê tác giả (hiện `[13]`, `[15]` ghi đủ 6 tác giả trong khi `[19]`, `[21]` dùng `et al.`).
-   - Bổ sung số trang cho các bài báo hội nghị `[8]` (SIGMOD 1993: 207–216), `[10]` (SIGMOD 2000: 1–12), `[11]` (WWW 2001: 285–295), `[13]` (WWW 2017: 173–182), `[14]` (SIGIR 1998: 335–336).
-   - Bổ sung thông tin tổ chức/năm/ngày truy cập cho các tài liệu web `[2]` (TMDB), `[22]` (FastAPI), `[23]` (Next.js).
+- **Sửa ngay trong tài liệu** bằng cách hướng dẫn chạy `python -m src.download_data --dataset ml-1m` rồi `python -m src.split` khi chuẩn bị máy mới. Làm trước buổi trình bày, khi còn mạng.
+- **Sửa trong code** bằng cách xuất tập ID đã chấm theo người dùng cùng phiên bản mô hình hoặc kiểm tra rõ dữ liệu cần thiết lúc khởi động. Báo trạng thái thiếu dữ liệu theo chức năng. Có thể tiếp tục cho phép gợi ý người dùng mới.
+- **Test hồi quy** nên dùng tập validation cố định, khác rỗng. [Test hiện tại](../tests/test_semantic_api.py#L718) đọc tập đối chiếu từ chính dữ liệu đã nạp nên giao với tập rỗng luôn rỗng. Thêm ca thiếu tệp, tệp lỗi và thiếu Item-CF.
 
----
+### 2.3. Kids Guard chỉ có căn cứ từ nhãn thể loại
 
-## 5. Checklist ưu tiên thực hiện nhanh
+**Trang 28, slide 13–14 và kịch bản demo.** [Bộ lọc](../api/main.py#L708) dùng các nhãn như Children's, Family, Horror và Thriller. [Danh mục TMDB](../models/artifacts/vn_movies.json) không có trường phân loại độ tuổi. Khi không có kết quả qua bộ lọc chặt, [nhánh TMDB](../api/main.py#L2785) có thể nới điều kiện. Với Toy Story và bộ lọc Sắp chiếu, hai kết quả là *Phim Angry Birds 3* và *Người Mẹ Xấu*. Phim thứ hai có nhãn Action và Family. Hai nhãn này không xác định độ tuổi phù hợp.
 
-- [ ] Sửa 6 lỗi **P0** (`n_init = 10` vs `50`, công thức Adjusted Cosine Item-CF, `201`/`198` test trong 20 tệp, "hai nhóm" ở Bảng VI.1, đồng bộ H1 với `demo_script_3min.md`, đồng bộ Hopkins/Matrix/endpoint/latency/footnote RMSE).
-- [ ] Bổ sung `± std` vào Bảng VI.2, cột `p_Holm` vào Bảng VI.3, siêu tham số còn thiếu ở Mục VI.1, bảng phân công thành viên và danh mục chữ viết tắt.
-- [ ] Sửa `docs/report/make_figures.py` cho 4 biểu đồ (`cold_start`, `mmr_tradeoff`, `k_selection`, `model_comparison`) rồi chạy lại để cập nhật đồng thời cho cả báo cáo và slide.
-- [ ] Xóa `\vspace{0.5cm}` thủ công sau `\subsection`, xử lý trang cô nhi (trang v, trang 9), sửa ngắt từ `\path`, và đặt ảnh Mục VII.3 trước Mục VII.4.
-- [ ] Biên dịch lại 2 lần bằng `xelatex report.tex` và kiểm tra lại toàn bộ liên kết chéo + mục lục.
+> Khi tất cả phim mồi có dấu hiệu phù hợp với thiếu nhi, hệ thống ưu tiên phim gia đình và loại một số thể loại theo quy tắc. Dữ liệu hiện tại chưa xác minh phân loại độ tuổi.
+
+Nếu cần chế độ lọc tuổi nghiêm ngặt, bổ sung nguồn phân loại theo thị trường, hiển thị trạng thái chưa xác minh và kiểm thử khi thiếu chứng nhận, khi không có ứng viên đạt yêu cầu và khi người dùng chọn nhiều gu. Trong phạm vi đồ án hiện tại, ưu tiên sửa mô tả và nhãn giao diện.
+
+## 3. P1 — Làm rõ bằng chứng cho từng câu hỏi nghiên cứu
+
+### RQ1 · Mức ổn định phụ thuộc kiểu thử nghiệm
+
+- **Trang 12–13.** [Kết quả NB02](../models/artifacts/rq1_clustering.json) ghi nhận cụm Horror xuất hiện 10/10 lần trên toàn bộ dữ liệu khi `n_init=50`, nhưng chỉ 6/10 lần khi lấy mẫu con 80%. Thay câu khẳng định đã loại trừ cực trị địa phương bằng nhận xét rằng việc tăng số lần khởi tạo cải thiện độ lặp lại trên cùng dữ liệu. Giữ cảnh báo về độ nhạy với mẫu.
+- **Đối chứng Hopkins.** [make_shuffled_control](../src/clustering.py#L49) xáo từng cột rồi chuẩn hóa L1 lại theo hàng. Phân phối biên được giữ ở bước xáo, có thể thay đổi sau chuẩn hóa. Nên mô tả đủ hai bước. Tương quan Spearman 0,943 trên các cặp khoảng cách cũng chưa chứng minh thứ tự láng giềng giống nhau. Nếu muốn giữ kết luận về láng giềng, đo tỷ lệ trùng top-10 theo hai khoảng cách.
+- **Hình IV.2.** Mẫu PCA lấy tối đa 160 người mỗi cụm, gồm đủ 104 người cụm Horror. Nên thêm câu “Mật độ điểm trên hình không phản ánh tỷ trọng dân số” ngay dưới hình.
+
+### RQ2 · Phân biệt luật vượt ngưỡng và luật mạnh hơn toàn cục
+
+**Trang 15–16.** [create_user_baskets](../src/rules.py#L14) chỉ giữ người có ít nhất hai phim thích. Đếm lại trên train có 6.035 giỏ hợp lệ, lần lượt **1.371, 103, 2.486, 728, 1.347** theo cụm 0–4. Với Horror, mẫu số support là 103 giỏ dù cụm có 104 người. Luật Contact ⇒ The Matrix dựa trên 6 giỏ.
+
+[NB03](../notebooks/03_association_rules.ipynb) đã có phân tích đáng đưa vào báo cáo. Kiểm đếm lại bằng giao các tập người thích từng phim cho thấy **2.993/3.379** là tỷ lệ luật có hướng phân biệt không xuất hiện trong danh sách toàn cục sau lọc. Khi yêu cầu ít nhất 20 giỏ đồng thời thỏa luật, còn **2.377 cặp (cụm, luật)** thuộc nhóm riêng cụm. Trong số này chỉ **12** có Lift cao hơn toàn cục ít nhất 0,30, phân bố 0/0/8/3/1. Đây là ngưỡng mô tả do nhóm chọn.
+
+**Đề xuất code.** Lưu `n_baskets` và `support_count` cùng từng luật. NB03 hiện nhân support với toàn bộ quy mô cụm. Dùng đúng mẫu số giao dịch, kiểm tra tổng bằng 6.035 và hiển thị “6/103 giỏ” cạnh Lift. Ghi thêm ngưỡng tỷ trọng 5% dùng để đưa một thể loại vào giỏ, khác với support 5% giữa các giỏ.
+
+Ở [GET /rules](../api/main.py#L2981), `total` đang bằng số dòng sau `head(limit)`. Để người xem đối chiếu được với Bảng V.2, trả tổng số luật khớp bộ lọc trước khi cắt và hiển thị “20/466 luật” ở [tab Luật kết hợp](../ui/src/app/page.tsx#L1804). Test với `min_support=0.05`, `min_lift=1.5`, giới hạn 5 rồi 20. Tổng toàn cục phải giữ ở 466, chỉ độ dài danh sách thay đổi.
+
+### RQ3 · Xác định mẫu và đối chứng trước khi giải thích kết quả
+
+| Phần | Điều cần ghi rõ |
+|---|---|
+| VI.2–VI.3 | [evaluate](../src/recsys.py#L156) tính RMSE/MAE trên 200.648 lượt test của 6.040 người. Chỉ số xếp hạng dùng 6.017 người có phim thích. Coverage lấy mẫu số 3.706 phim xuất hiện trong ba tập. Danh mục metadata có 3.883 phim, train có 3.671 phim. |
+| VI.4, H2 | Với p sau Holm = 0,929, viết “chưa có bằng chứng ClusterBias cải thiện NDCG@10”. Muốn kết luận tương đương phải xác định biên tương đương. |
+| VI.4, H3 | [significance.json](../models/artifacts/significance.json) cho thấy 43,7% người dùng tăng điểm, 33,6% hòa và 22,6% giảm. Mức tăng 21,1% là mức tăng tương đối của trung bình. |
+| VI.5.1 | [rq3_tables.py](../src/rq3_tables.py#L117) lập biểu đồ theo nhãn từng seed đã căn chỉnh, còn bảng kiểm định dùng nhãn đồng thuận. Ghi rõ cách gán nhãn để giải thích chênh lệch nhỏ giữa biểu đồ và bảng hiệu. |
+| VI.5.2 | [Ba nhóm hoạt động](../results/by_activity.csv) có 2.055, 1.954 và 2.008 người được đánh giá. Thay “bằng nhau” bằng “chia theo phân vị”. Bỏ câu “mọi mô hình đều tốt hơn” vì NDCG@10 Item-CF lần lượt là 0,0356, 0,0319 và 0,0350. |
+| VI.8 | [Bảng độ nhạy](../results/cluster_sensitivity.csv) cho thấy chiều chênh lệch H1–H3 giữ nguyên ở k = 3. Bảng không chứa kiểm định ghép cặp cho k = 3. Giới hạn kết luận ở xu hướng trung bình. |
+
+**Đối chứng bổ sung cho H1.** Trong [ClusterAwareMF](../src/mf.py#L601), dự đoán điểm có thể dùng Global MF khi thiếu phim, còn `recommend` xếp hạng trên danh mục của mô hình con nếu có người dùng. Vì vậy H1 đồng thời thay đổi dữ liệu học và tập phim có thể được đề xuất.
+
+Kiểm tra thăm dò với seed 0 bằng cách giữ nguyên điểm Global MF, lọc phim theo `item_to_idx` của mô hình con trước khi chọn top-10, vẫn loại train + validation và giữ nguyên nhãn test.
+
+| Tập người dùng | Global MF đầy đủ | Global MF giới hạn theo cụm | MF riêng cụm |
+|---|---:|---:|---:|
+| Toàn bộ 6.017 người | 0,09146 | 0,09190 | 0,08992 |
+| Horror, 103 người | 0,03501 | 0,03837 | 0,11999 |
+
+Riêng Horror, mô hình con biết 1.463 phim và bỏ ngoài tập ứng viên 65/1.121 lượt thích test. Thu hẹp danh mục chỉ giải thích một phần nhỏ chênh lệch quan sát ở seed này. Nên lặp lại cả ba seed, lưu kết quả từng người và kiểm định ghép cặp trước khi kết luận về nguyên nhân. Giữ riêng các số thăm dò với kết quả ba seed trong báo cáo.
+
+### H4 và H5 · Hai thí nghiệm có cách dựng nhãn khác nhau
+
+- **H4, trang 23–24.** [new_movies.py](../src/new_movies.py) bỏ đánh giá của 156 phim năm 2000 khỏi train khi học hồ sơ. Khi chấm test vẫn loại phim từng được người đó chấm trong train hoặc validation. Trong 2.284 người có phim mới liên quan, hồ sơ cá nhân đạt 0,0917, cụm 0,0747 và toàn cục 0,0310. Hệ số 2,4 lấy mốc toàn cục. [Bảng hiệu](../results/new_movies_diff.csv) cho thấy 83,9% người hòa điểm giữa cụm và toàn cục. Nên nêu tỷ lệ này cạnh mức tăng và giữ giới hạn mô phỏng trên MovieLens.
+- **H5, trang 22–23.** [cold_start.py](../src/cold_start.py#L8) yêu cầu ít nhất 10 phim thích trong train và một trong test. Tách 1.715/5.718 người đủ điều kiện khỏi huấn luyện, dùng 857 người chọn tham số và 858 người báo cáo. Phim mồi được lấy ngẫu nhiên từ các phim thích trong train. Nhãn đúng gồm mọi phim thích ở cả ba tập trừ phim mồi. Chỉ loại phim mồi khi xếp hạng. Ghi ngoại lệ này ở Bảng III.3. Không so trực tiếp 0,4592 của H5 với 0,2161 ở bài toán chính.
+- **Kiểm định, trang 8 và 20.** Mô tả Wilcoxon theo hạng có dấu của hiệu ghép cặp, hai phía, xử lý số 0 theo Pratt. Khi diễn giải như kiểm định vị trí cần lưu ý tính đối xứng của phân phối hiệu. Bootstrap cho khoảng tin cậy của **hiệu trung bình**. H1–H3 hiệu chỉnh Holm theo từng mô hình tham chiếu, H4 trên cả bảng 4 cặp × 2 chỉ số, H5 theo từng cặp qua 3 giá trị n × 2 chỉ số. Sửa chú thích Bảng VI.3 để phân biệt ba họ kiểm định.
+
+## 4. P1–P2 — Đồng bộ mã nguồn, hình minh họa và khả năng tái lập
+
+1. **Đặt tên đúng cho gợi ý người mới.** [Giao diện](../ui/src/app/page.tsx#L2155) gọi chế độ `cluster` là Cluster-Aware MF. [Backend](../api/main.py#L2075) thực hiện chấm điểm lai và có nhánh khi thiếu nhân tố ẩn. Nên ghi “Kết hợp theo cụm” trong chế độ người mới, giữ tên mô hình gốc cho người dùng mẫu. Trong VII.2.1, ghi công thức 0,38/0,27/0,18/0,17 chỉ áp dụng khi có tín hiệu ẩn. Khi thiếu, trọng số thể loại/chất lượng/phổ biến là 0,56/0,24/0,20.
+2. **Sửa công thức TMDB ở VII.2.2.** [API](../api/main.py#L2628) chuẩn hóa min–max điểm ngữ nghĩa trên các ứng viên ngoài phim yêu thích trước khi lọc danh mục. Công thức cần thêm điểm luật thể loại tối đa 0,02 và giới hạn tổng trong [0, 1]. Điểm thưởng trạng thái chỉ bật khi chọn Tất cả. [Phần thưởng cho nhóm phim mồi](../src/rerank.py#L348) chỉ tăng cơ hội xuất hiện trong nhánh TMDB đủ điều kiện, không bảo đảm mỗi gu có một suất. Di chuyển mô tả này từ VII.2.1 sang VII.2.2.
+3. **Ảnh và độ trễ.** Trang 29–30 có bốn ảnh toàn màn hình. Thay một ảnh bảng mô hình đã có ở VI.3 bằng ảnh cận cảnh hai kết quả MovieLens và TMDB. Bảng VII.2 đang gộp p95 và max. Giữ nguyên ghi chú 5/10 lượt, ghi thiết bị, trạng thái bộ nhớ đệm, cách tính phân vị và phạm vi đo. Không suy ra thời gian toàn bộ yêu cầu là O(1) từ thao tác tra cứu chỉ mục.
+4. **Tái lập.** Máy review phát cảnh báo khi nạp K-Means được lưu bằng scikit-learn 1.8.0 trên 1.9.1. Lưu phiên bản đã dùng để tạo mô hình, kiểm tra tải và dự đoán mẫu trong môi trường sạch. Bổ sung vào README thứ tự tạo `rq1_clustering.json` từ NB02, chạy `src.latent_clusters`, `src.cluster_sensitivity`, `src.eval_mmr` và sinh hình. [make_figures.py](report/make_figures.py#L116) còn đọc train để tính phương sai PCA. Lấy số điểm PCA từ dữ liệu thay cho hằng số 744.
+
+## 5. Phạm vi kiểm chứng và điều kiện chốt bản nộp
+
+Đã đối chiếu mã nguồn, sáu notebook và đầu ra lưu sẵn, mô hình, bảng kết quả, hai nguồn LaTeX, PDF, README, QA và kịch bản demo. Chạy pytest trên Python 3.12.3 được **198 đạt, 3 bỏ qua do thiếu Numba, 14 cảnh báo**. ESLint, TypeScript `--noEmit` và kiểm tra ánh xạ 1.873 phim đều qua. Biên dịch XeLaTeX hai lượt trong thư mục tạm được 43 trang báo cáo và 20 trang slide. Chưa huấn luyện lại toàn bộ, chạy lại sáu notebook, build production hoặc đo lại độ trễ HTTP.
+
+- [ ] Đối chiếu lại Hình VI.6 và slide 12 sau khi thống nhất cấu hình MMR.
+- [ ] Trên máy demo, xác nhận người dùng 42 loại 185 phim và không trùng validation.
+- [ ] Đồng bộ phần mô tả Kids Guard, H4/H5 và tên mô hình người mới ở báo cáo, slide và lời nói.
+- [ ] Kiểm tra bản PDF cuối sau khi sửa, nhất là bảng VI.2–VI.3 và ảnh giao diện.

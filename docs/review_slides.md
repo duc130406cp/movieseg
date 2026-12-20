@@ -1,125 +1,113 @@
-# Nhận xét & Đề xuất cải thiện Slide thuyết trình — MovieSeg
+# Review slide MovieSeg và đề xuất cho buổi bảo vệ
 
-- **Tài liệu rà soát:** `docs/slides/main.tex` (519 dòng), `docs/slides/main.pdf` (16 trang, tỷ lệ 16:9), cùng các hình trong `docs/slides/figures/`.
-- **Phiên bản đối chiếu:** Commit `4cee43e` trên nhánh `main` (đối chiếu với `docs/report/report.tex`, `docs/demo_script_3min.md`, `docs/milestone3_qa_signoff.md`, `models/artifacts/` và `results/`).
+Bản rà soát ngày 20/12/2026, commit `e06816d`. Đã xem [PDF 20 trang](slides/main.pdf), đối chiếu [nguồn Beamer](slides/main.tex), [kịch bản 3 phút](demo_script_3min.md), [biên bản QA](milestone3_qa_signoff.md), mã giao diện, API và kết quả thực nghiệm. Số 1–16 là trang chính, A–D là bốn trang phụ lục. [Review báo cáo](review_report.md) có phương pháp kiểm tra và đề xuất sửa code chi tiết.
 
----
+## 1. Thông điệp nên giữ
 
-## 1. Đánh giá tổng quan
+**Đưa mức tăng 21,1% và ngoại lệ Horror thành hai điểm người nghe nhớ sau buổi bảo vệ.** ClusterPop dẫn đầu về xếp hạng, còn tách MF theo cụm làm giảm điểm trung bình nhưng đem lại lợi ích lớn cho một nhóm nhỏ. Câu chuyện này trả lời cả “dùng cụm thế nào” lẫn “ai được lợi”.
 
-### Điểm mạnh nổi bật
-- **Thiết kế gọn, hiện đại, đúng chuẩn học thuật:** Bảng màu Navy – Red – Blue thống nhất với biểu đồ từ `make_figures.py`, lề thoáng, không nhồi nhét đoạn văn dài.
-- **Nhịp trình bày hợp lý cho khung 15 phút:** 16 trang (14 trang nội dung + bìa + cảm ơn), trung bình ~50 giây/slide + 3 phút demo trực tiếp.
-- **Kể chuyện tốt theo dữ liệu:** Mỗi slide kết quả đều có khung kết luận (takeaway box) màu xanh nhạt giúp người nghe nắm ngay thông điệp chính.
+Bản mới đã có tên đề tài, thông tin trường, sáu phần, bảng kiểm định, ảnh cận cảnh, mã QR và bốn trang dự phòng. Các thanh NDCG@10 đã xếp đúng thứ tự. Không cần thêm slide chính. Nên dành thời gian cho một ví dụ cụ thể và giải thích giới hạn của kết quả.
 
-### Các vấn đề chính cần sửa
-Soi trực tiếp từng trang `main.pdf` và đối chiếu với mã nguồn cho thấy có **5 lỗi P0 cần sửa ngay** (sai số lượng test, lỗi giãn dòng xấu ở Slide 9, ảnh chụp quá nhỏ không đọc được ở Slide 14, chữ/legend chồng chéo trên 3 biểu đồ, và mâu thuẫn nội dung với kịch bản demo), cùng nhiều điểm **P1/P2** giúp bài thuyết trình sắc nét và chắc chắn hơn khi trả lời phản biện.
+**Câu mở đầu đề xuất**
 
----
+> Nếu hai người cùng thích phim hành động, ta nên huấn luyện riêng một mô hình cho họ, hay chỉ cần biết nhóm đó thường thích phim nào? Nhóm em thử cả hai cách trên hơn một triệu lượt đánh giá.
 
-## 2. P0 — Lỗi sai số liệu, lỗi hiển thị & mâu thuẫn cần sửa ngay
+## 2. P0 — Sửa trước khi chiếu
 
-### P0.1. Sai số lượng ca kiểm thử ở Slide 13
-- **Vị trí:** Slide 13 (`docs/slides/main.tex`, dòng 456).
-- **Hiện tại:** `177 ca kiểm thử pytest; 6 notebook chạy sạch.`
-- **Thực tế:** Repo hiện có **201 ca kiểm thử** trong 20 tệp (`198 passed, 3 skipped` khi không có `numba`; biên bản QA `docs/milestone3_qa_signoff.md` ghi `198 passed`).
-- **Cách sửa:** Đổi thành `201 ca kiểm thử pytest (198 đạt, 3 skip numba); 6 notebook chạy sạch.` hoặc `198+ ca kiểm thử pytest; 6 notebook chạy sạch.` — đồng bộ với báo cáo.
+### Slide 12 · Mức đánh đổi của MMR phụ thuộc số ứng viên
 
-### P0.2. Lỗi giãn dòng bất thường ở chú thích Slide 9
-- **Vị trí:** Slide 9 (`docs/slides/main.tex`, dòng 379; nhìn thấy rõ trên `main.pdf` trang 9).
-- **Hiện tại:** Đoạn `{\footnotesize\color{Muted} Mọi hiệu trừ H2 ...}` thiếu lệnh `\par` trước dấu đóng `}` nên LaTeX áp khoảng cách dòng của cỡ chữ thường (`14pt`) lên chữ `\footnotesize`, làm 3 dòng chú thích bị giãn thưa bất thường và dính sát đường `\bottomrule` của bảng.
-- **Cách sửa:** Tăng khoảng cách trên và thêm `\par` bên trong nhóm:
-  ```latex
-  \vspace{2.5mm}
-  {\footnotesize\color{Muted} Mọi hiệu trừ H2 có ý nghĩa sau hiệu chỉnh Holm. H5 ở $n = 5$ (tương tự ở $n = 3, 10$). Kết luận H1--H3 giữ nguyên khi $k = 3$.\par}
-  ```
+Biểu đồ [mmr_tradeoff.png](slides/figures/mmr_tradeoff.png) đúng với [thí nghiệm gốc](../results/mmr_tradeoff.csv) ở seed 0. Câu “NDCG@10 giữ nguyên. Mức mặc định” dễ khiến người nghe áp dụng số đo đó cho danh sách trên web.
 
-### P0.3. Ảnh giao diện ở Slide 14 quá nhỏ, không đọc được khi chiếu
-- **Vị trí:** Slide 14 (`docs/slides/main.tex`, dòng 477–486; `main.pdf` trang 14).
-- **Vấn đề:**
-  1. Hai ảnh chụp toàn màn hình (`demo_recommend.png` và `demo_models.png`) bị thu nhỏ còn 49% chiều rộng slide (~7 cm mỗi ảnh) — toàn bộ chữ trong bảng 8 mô hình ở ảnh phải và nhãn luật `Lift 1.92×` ở ảnh trái **quá nhỏ để đọc trên máy chiếu**.
-  2. Tab 5 (*So sánh mô hình*) vốn đã được trình bày bằng biểu đồ rất rõ ở Slide 8, nên chụp lại nguyên trang Tab 5 bị lặp thông tin.
-  3. Ảnh `demo_recommend.png` chỉ chụp khối MovieLens, **không thể hiện khối TMDB (Phim Việt / chiếu rạp)** dù đây là điểm nhấn lớn của ứng dụng.
-- **Cách sửa đề xuất:**
-  - **Phương án 1 (khuyến nghị khi có demo trực tiếp):** Biến Slide 14 thành slide **Chuyển tiếp Demo trực tiếp (3 phút)** gồm 1 ảnh phóng to (crop sát) phần gợi ý **MovieLens + TMDB** (có khoanh đỏ 2 vùng: luật kết hợp & phim TMDB) ở bên trái, và 3 bước kịch bản demo nhanh (`TC1 Matrix`, `TC2 Kids Guard & Đa gu`, `TC3 User #42 + MMR`) ở bên phải.
-  - **Phương án 2 (nếu chỉ chiếu ảnh tĩnh):** Tách thành 2 ảnh lớn theo chiều ngang hoặc crop cận cảnh từng vùng quan trọng để cỡ chữ đọc được từ cuối phòng.
+| ClusterPop, cùng 6.017 người dùng | NDCG@10 | Đa dạng thể loại |
+|---|---:|---:|
+| Gốc, λ = 1 | 0,2160 | 0,7110 |
+| Thí nghiệm, 40 ứng viên, λ = 0,75 | 0,2164 | 0,7305 |
+| Cấu hình web, 150 ứng viên, λ = 0,75 | 0,2059 | 0,7835 |
 
-### P0.4. Chồng chéo chữ và hộp chú thích trên 3 biểu đồ PNG
-Các biểu đồ trong `docs/slides/figures/` được sinh từ `docs/report/make_figures.py` nên kế thừa 3 lỗi nhìn thấy rất rõ trên slide:
-1. **Slide 11 (`cold_start.png`):** Hộp legend đè trực tiếp lên 2 đường `Hồ sơ cụm` và `Phổ biến trong cụm`.
-2. **Slide 12 (`mmr_tradeoff.png`):** Nhãn `λ=1.00` bên biểu đồ trái (`ClusterPop`) đè lên đường cong màu đỏ; nhãn `λ=0.50` bên phải sát mép khung.
-3. **Slide 4 (`k_selection.png`):** Nhãn trục `Davies-Bouldin (thấp hơn tốt hơn)` và `Cụm nhỏ nhất (% user)` ở chính giữa hai biểu đồ sát nhau.
-- **Cách sửa:** Sửa trực tiếp trong `docs/report/make_figures.py` rồi chạy lại để cập nhật đồng bộ cả báo cáo và slide.
+Dòng cuối được đo bổ sung bằng hàm xử lý API. [Mã đánh giá](../src/eval_mmr.py#L140) và [API](../api/main.py#L1367) lấy số ứng viên khác nhau. ClusterPop dùng điểm theo thứ hạng, nên thay đổi kích thước danh sách làm thay đổi mức phạt tương đối. Giao diện khởi tạo λ = 0,75. Nếu gọi API và bỏ tham số này, giá trị mặc định là 1.
 
-### P0.5. Mâu thuẫn giữa Slide và Kịch bản Demo 3 phút (`docs/demo_script_3min.md`)
-- **H1:** Slide 9 ghi **`H1: ủng hộ (kém hơn)`**, trong khi `docs/demo_script_3min.md` (dòng 45) lại ghi **`H1 bác bỏ`**. Nếu người thuyết trình slide và người chạy demo nói khác nhau trước giảng viên sẽ mất điểm rất đáng tiếc.
-- **RAM FP-Growth:** Slide 6 ghi **`93,6 MB`**, còn `docs/demo_script_3min.md` (dòng 23) ghi **`~88,5 MB`**.
-- **Cách sửa:** Đồng bộ `docs/demo_script_3min.md` theo đúng số liệu của báo cáo và slide (`H1 ủng hộ`, `93,6 MB`).
+**Sửa ít nhất** bằng cách thêm “40 ứng viên · seed 0” vào tiêu đề hình và thay khung phải bằng câu sau.
 
----
+> Với 40 ứng viên, λ = 0,75 tăng đa dạng và gần như giữ nguyên NDCG@10. Web dùng 150 ứng viên để phân trang. Ở cấu hình đó, danh sách đa dạng hơn và điểm xếp hạng giảm.
 
-## 3. P1 — Góp ý chi tiết từng slide (Nội dung & độ chính xác)
+**Nếu chỉnh được hình**, dùng bảng ba dòng trên thay biểu đồ Global MF bên phải. Giữ đường ClusterPop bên trái, đánh dấu ngưỡng λ = 0,75 bắt đầu áp dụng giới hạn series. Đưa công thức sang phụ lục D. Không nối điểm 150 ứng viên vào đường 40 ứng viên.
 
-| Slide | Tiêu đề hiện tại | Nhận xét cụ thể & Đề xuất cải thiện |
+### Slide 13–14 · Giảm ba cam kết vượt quá dữ liệu hiện có
+
+| Đang trình bày | Cách diễn đạt nên dùng | Căn cứ |
 |---|---|---|
-| **1** | Trang bìa | - Thiếu tên dự án **`MovieSeg`** trong tiêu đề chính (dù có định nghĩa `\InstituteName` ở dòng 20 nhưng **chưa hề sử dụng** ở đâu trong toàn file!).<br>- Thiếu dòng tên trường (`Trường ĐH Công nghệ – ĐHQGHN`) và thời gian (`Hà Nội, 2026`).<br>- **Đề xuất:** Thêm `MovieSeg:` ở đầu tiêu đề chính, thêm `Hà Nội, 2026`, và đặt `\InstituteName` vào góc trái thanh `footline` ở các slide nội dung. |
-| **2** | `01` Đặt vấn đề & câu hỏi nghiên cứu | - Khung xanh cuối trang nhắc `H1--H5` nhưng chưa giải thích H1–H5 là gì (khán giả phải đợi tận 7 slide mới thấy ở Slide 9).<br>- Thiếu một sơ đồ lộ trình ngắn (Agenda / Pipeline 4 bước) cho toàn bài thuyết trình.<br>- **Đề xuất:** Tóm tắt 1 dòng trong khung xanh về 3 hướng kiểm định của H1–H5 (*tách mô hình MF · tín hiệu phổ biến/phim mới · cold-start*), hoặc thêm 1 slide nhỏ tổng quan pipeline trước Slide 3. |
-| **3** | `02` Dữ liệu MovieLens 1M & cách chia tập | - Chú thích dưới hình ghi **`57%`** trong khi 2 cột ngay phía trên ghi `34,9% + 22,6% = 57,5%` → nên sửa thành **`57,5%`**.<br>- Bảng bên trái dùng `\resizebox{0.9\linewidth}{!}` khiến chữ trong bảng to hơn hẳn bullet bên dưới → cố định cỡ `\small` cho cân đối.<br>- Nên bổ sung 1 ý ngắn về **phân bố đuôi dài** (*Comedy/Drama ~250k lượt, top phim >2.000 lượt*) để dẫn mạch tự nhiên sang Slide 8, và ghi rõ hồ sơ L1 đếm phim **`≥ 3` sao trên train**. |
-| **4** | `03` Phân cụm: chọn k | - Sửa khoảng cách nhãn trục giữa ở `k_selection.png`.<br>- Nên ghi rõ **`Silhouette = 0,191`** tại `k = 5` trong khung trái.<br>- Khung phải dễ làm người nghe hiểu nhầm pipeline chính chạy `n_init = 50`; nên ghi rõ *"tăng lên `n_init = 50` trong kiểm tra ổn định đạt ARI 0,998 (10/10 seed giữ cụm Horror)"*. |
-| **5** | `03` Năm nhóm khán giả (RQ1) | - **Lỗi làm tròn bất đẳng thức:** Bullet ghi `Cramér's V ≤ 0,25` (thực tế Giới tính là `0,251 > 0,25`) và `ARI ≤ 0,26` (thực tế K-Means–Agglomerative là `0,262 > 0,26`) → sửa thành `Cramér's V: 0,09–0,25` (hoặc `≤ 0,251`) và `ARI ≈ 0,16–0,26`.<br>- Thêm cột **`Tỷ lệ (%)`** trong bảng để nổi bật sự chênh lệch kích thước cụm (`1,7%` vs `41,2%`). |
-| **6** | `04` Luật kết hợp (RQ2) | - Bullet ghi `Theo cụm: 3.709 luật` rồi xuống dòng `88,6%` mà không ghi **`3.379 luật duy nhất`** (`2.993 / 3.379 = 88,58%`) → bổ sung `(3.379 luật duy nhất)` để phép tính khớp hoàn toàn.<br>- Thêm chú thích nhỏ `(6 user)` cạnh dòng `Contact ⇒ The Matrix` trong bảng để nối trực tiếp với hộp cảnh báo Cụm Horror bên dưới. |
-| **7** | `05` Tám mô hình & quy trình đánh giá | - Đồng bộ với commit `4cee43e` của báo cáo: ghi chú ngắn cạnh NCF là **`(MLP, học MSE)`** để tránh giảng viên hiểu nhầm là NeuMF đầy đủ.<br>- Ghi rõ `ClusterPop (w = 1,0)` và dừng sớm MF theo `val_RMSE`. |
-| **8** | `06` Kết quả: ClusterPop xếp hạng tốt nhất | - Sắp xếp lại thứ tự `model_comparison.png` tăng dần theo `NDCG@10` để thanh `Baseline (0.0727)` không nằm dưới `Item-CF (0.0342)` và `NCF (0.0499)`.<br>- Thêm 1 cụm ngắn giải thích **nguyên nhân** Global MF tốt về RMSE nhưng thấp về NDCG@10 (*học MSE trên điểm tường minh thay vì hàm mất mát xếp hạng + thiên lệch độ phổ biến*). |
-| **9** | `06` Kiểm định H1–H5 trên NDCG@10 | - Sửa lỗi `\par` ở chú thích chân bảng (P0.2).<br>- Thêm cột **`p_Holm`** vào bảng để chứng minh độ tin cậy thống kê.<br>- Ghi rõ hướng của H1 (*"H1 dự đoán tách cụm kém hơn"*) ngay trong bảng hoặc câu dẫn để người nghe hiểu ngay tại sao `-0,0086` là *ủng hộ* còn `-0,0186` là *bác bỏ*. |
-| **10** | `07` Ai được lợi từ phân cụm? | - Hiện slide chỉ nói kết quả theo cụm, **bỏ qua kết quả theo mức độ hoạt động** (`by_activity_ndcg.png` đã được xuất trong `docs/slides/figures/` nhưng không dùng!) và **cụm trong không gian ẩn**.<br>- Đề xuất: Thêm 1 dòng ghi chú ngắn (*"Lợi ích ClusterPop giữ vững ở cả 3 mức hoạt động; cụm thể loại tốt hơn cụm ẩn `p_u`"*) và đưa biểu đồ `by_activity_ndcg.png` vào Backup Slide. |
-| **11** | `08` Người dùng mới (H5) và phim mới (H4) | - Sửa chồng hộp legend trong `cold_start.png` (P0.4).<br>- Thu nhỏ 2 dòng chú thích dưới hình từ `\small` xuống `\footnotesize` để phân cấp thị giác rõ hơn so với khung takeaway dưới cùng.<br>- Làm sắc khung kết luận cuối: nêu rõ hồ sơ cụm hữu ích nhất **khi chưa có đủ lịch sử cá nhân / chế độ duyệt cụm**, còn khi có phim mồi thì kết hợp thêm hồ sơ cá nhân + embedding TMDB. |
-| **12** | `09` Đa dạng hóa danh sách bằng MMR | - Sửa chồng nhãn `λ=1.00` trên `mmr_tradeoff.png` (P0.4).<br>- Cân bằng chiều cao 2 hộp xanh dưới cùng (hiện trái 3 dòng, phải 4 dòng — rút gọn 2–3 từ ở hộp phải sẽ cân đối đẹp mắt).<br>- Bổ sung `embedding E5` bên cạnh `thể loại, nhân tố ẩn, khóa series`. |
-| **13** | `10` Ứng dụng web | - Sửa `177` → `201 ca kiểm thử` (P0.1).<br>- Bổ sung thông tin `p_95 < 65 ms` (mọi kịch bản) và chú thích dòng cuối đo 5 lượt.<br>- Có thể thêm sơ đồ 1 dòng mảnh (`MovieLens + TMDB → artifacts → FastAPI → Next.js`) ở dưới bảng hoặc trên đầu slide để thay cho cảm giác nhiều chữ. |
-| **14** | `11` Giao diện | - Khắc phục ảnh quá nhỏ và thiếu khối TMDB (xem chi tiết ở **P0.3**). |
-| **15** | `12` Kết luận, hạn chế & hướng phát triển | - Bổ sung vào mục *Hạn chế* 2 ý quan trọng từ báo cáo: **(1) NCF chỉ dùng nhánh MLP học MSE** và **(2) khối TMDB chưa có đánh giá định lượng trên người dùng thật**. |
-| **16** | Cảm ơn | - Thêm dòng phụ **Hỏi đáp (Q&A)** và đường dẫn GitHub repo (hoặc QR code) của dự án để tăng tính chuyên nghiệp. |
+| “Loại phim 18+”, “chỉ ra phim an toàn” | “Ưu tiên phim gia đình và lọc theo thể loại khi tất cả phim mồi phù hợp với thiếu nhi.” | [Kids Guard](../api/main.py#L708) chưa có nhãn độ tuổi được xác minh. Nếu không có phim qua bộ lọc chặt, hệ thống có thể nới điều kiện. |
+| “Chặn lặp series”, “4 gu được chia suất” | “Hạn chế lặp series và tăng cơ hội xuất hiện của các gu khác nhau.” | [MMR](../src/rerank.py#L348) thưởng nhóm chưa được chọn. Ở λ ≤ 0,75, thông thường tối đa hai phim cùng series, có thể nới khi cạn ứng viên. |
+| “100% offline” trong tiêu đề kịch bản | “Tìm kiếm và gợi ý chạy cục bộ sau khi chuẩn bị dữ liệu. Poster có thể hiện chữ viết tắt khi mất mạng.” | [MoviePoster](../ui/src/components/MoviePoster.tsx#L84) tải URL ảnh và có giao diện dự phòng. Danh mục TMDB là bản lưu ngày 11/12/2026. |
 
----
+**Lỗi hiển thị kiểm chứng được ở trang 13.** [Nguồn slide](slides/main.tex#L406) khai báo sơ đồ TikZ gồm năm nút. Trong PDF đã lưu và bản biên dịch lại hai lượt bằng XeLaTeX, phần thân bắt đầu ngay bằng danh sách “5 tab”, không thấy sơ đồ. Nên thay bằng một dòng văn bản “MovieLens + TMDB → dữ liệu đã xử lý → FastAPI → Next.js”, rút phần bên trái xuống ba ý. Kiểm tra trực tiếp trang 13 sau khi xuất PDF.
 
-## 4. P2 — Cấu trúc phần, vệ sinh file & chuẩn bị Q&A (15 phút)
+### Slide 14 · Tránh nhầm giữa mô hình đánh giá và chế độ người mới
 
-### 4.1. Gộp lại hệ thống đánh số phần (`\sectionindex`)
-Hiện bộ slide có 14 slide nội dung nhưng dùng tới **12 mã phần (`01` đến `12`)** — gần như mỗi slide 1 mã phần riêng, làm mất tác dụng định hướng cấu trúc. Đề xuất gom gọn về **6 phần lớn**:
+Ảnh có nhãn “Cluster-Aware MF” nhưng [nhánh người mới](../api/main.py#L2075) trộn thể loại, nhân tố ẩn khi có, chất lượng, độ phổ biến và luật. H5 dùng hồ sơ thể loại với độ phổ biến. Hai cách tính này khác với mô hình MF riêng cụm cho người có lịch sử ở slide 8.
 
-| Mã | Tên phần | Các slide |
+**Câu nối trước khi mở web**
+
+> Với người mới, nhóm em dùng các phim vừa chọn để dựng hồ sơ rồi kết hợp thêm tín hiệu cụm. Với người dùng mẫu đã có lịch sử, ta có thể đổi trực tiếp giữa các mô hình vừa so sánh.
+
+Đổi nhãn `cluster` trong [bộ chọn người mới](../ui/src/app/page.tsx#L2155) và tiêu đề kết quả thành “Kết hợp theo cụm”. Giữ “Cluster-Aware MF” cho người dùng mẫu. Trong lúc giao diện chưa đổi, nói rõ sự khác biệt khi chỉ vào ảnh.
+
+## 3. P1 — Góp ý theo từng trang
+
+| Trang | Nhận xét và chỉnh sửa đề xuất |
+|---|---|
+| 1 | Bìa đủ thông tin. Dùng câu hỏi mở đầu trong 15 giây, không đọc tên toàn bộ công nghệ. |
+| 2 | Hộp cuối gom H1 và H2 vào “tách MF”. H2 dùng một MF chung có thêm độ lệch phim theo cụm. Viết “MF riêng hoặc MF chung có thêm tín hiệu cụm · độ phổ biến và phim mới · người dùng mới”. |
+| 3 | Thay “Gợi ý luôn loại phim đã có trong train + val” bằng “Khi đánh giá người có lịch sử, loại phim đã chấm trong train và validation”. H5 chỉ loại phim mồi. Ghi “57,5% trên train” để tách khỏi số lượt toàn tập bên trái. |
+| 4 | Hai biểu đồ đều có trục tung kép. Tô màu trục cùng màu đường và đánh dấu k = 5. Nói rõ k = 3 có Silhouette cao hơn, k = 5 có Davies–Bouldin thấp nhất và tách được Horror. Với 50 lần khởi tạo, Horror xuất hiện 10/10 lần trên toàn tập nhưng chỉ 6/10 lần trên mẫu con 80%. |
+| 5 | Mẫu 744 điểm lấy tối đa 160 người mỗi cụm. Thêm “mẫu phân tầng, xem tỷ lệ ở bảng trái” để người nghe không suy quy mô từ mật độ chấm. Khoảng ARI 0,16–0,26 là các cặp có K-Means. Nếu nói cả ba cặp, dùng 0,14–0,26 vì GMM và Agglomerative đạt 0,142. |
+| 6 | Giữ ví dụ Contact ⇒ The Matrix, ghi “6/103 giỏ hợp lệ, cụm có 104 người”. Đổi “mỗi cụm có mẫu riêng” thành “phân cụm giúp một số luật vượt ngưỡng support”. Sau lọc tối thiểu 20 giỏ, chỉ 12/2.377 cặp (cụm, luật riêng) có ΔLift ≥ 0,30. Nếu thiếu chỗ, nói số RAM khi được hỏi. |
+| 7 | Ưu tiên giải thích NDCG@10 bằng lời “đưa phim người dùng thích lên đầu được nhiều điểm hơn”. Tách 6.017 người chấm xếp hạng khỏi 200.648 lượt chấm sai số. Ba seed mô hình dùng chung một lần chia dữ liệu. |
+| 8 | Làm nổi hai cột 0,2161 và 0,1784. Viết “tăng 0,0377 điểm, tương đương 21,1%”. Kèm cái giá phải trả là độ phủ 4,5% so với 86,9% của Item-CF. “Kém chính xác nhất” nên đổi thành “NDCG@10 thấp nhất” để tránh lẫn với RMSE. |
+| 9 | Bảng và chú thích lặp hướng giả thuyết, phần chữ đầu chú thích vẫn sát đường kẻ. Kết thúc đoạn bảng bằng `\par` trước `\vspace`. Chỉ giữ “Δ = mô hình − đối chứng. H5 dùng 5 phim mồi.” Đổi H2 thành “chưa thấy cải thiện” và H1 thành “giảm trung bình” để dẫn sang trang 10. |
+| 10 | Chỉ vào hai nhóm đối lập. Horror có 103 người đánh giá, MF riêng đạt 0,134 so với 0,031. Nhóm đa thể loại có 2.478 người theo nhãn đồng thuận, ClusterPop chênh −0,0015 với MostPop, p sau Holm ≈ 0,925. Đổi câu cuối thành “Với ClusterPop, cụm thể loại tốt hơn cụm ẩn”. MF riêng cho kết quả theo chiều ngược lại ở phụ lục B. |
+| 11 | Hai đường cá nhân và pha trộn gần trùng nhau ở hình trái. Dùng nét đứt và ký hiệu khác nhau. Ghi dưới hai hình “858 người, 3/5/10 phim mồi” và “2.284 người, 156 phim năm 2000”. Hệ số 2,4 so với hồ sơ toàn cục. Hồ sơ cá nhân vẫn dẫn đầu ở H4. |
+| 12 | Dùng hai cấu hình ở mục 2. Nếu giữ công thức, giải thích ngắn λ càng cao càng ưu tiên thứ tự gốc. |
+| 13 | Bảng độ trễ dùng nhãn p95 trong khi QA ghi “p95 / max”, mỗi ca chỉ 5 hoặc 10 lượt. Trên slide chỉ cần trung vị của ba thao tác. Chuyển số test, chi tiết máy và số lượt đo sang ghi chú. O(1) chỉ mô tả thao tác tra cứu trong chỉ mục. |
+| 14 | Ảnh hiện chỉ có khối MovieLens. Phóng to lý do của Terminator 2, tô đậm “luật toàn cục, Lift 1,92”. Chuẩn bị thêm ảnh TMDB trong ghi chú để dùng khi demo bị gián đoạn. |
+| 15 | Thay “đừng tách cứng mô hình” bằng “MF riêng giảm điểm trung bình, riêng Horror tăng rõ”. Ưu tiên hai hướng có thể đo được là so sánh cùng tập ứng viên và lấy phản hồi người dùng thật cho TMDB. |
+| 16 | Giữ QR và URL dạng chữ. Trước khi chuyển sang hỏi đáp, nhắc lại kết quả ClusterPop và giới hạn độ phủ. |
+
+### Bốn trang phụ lục
+
+- **A · Bảng tám mô hình.** Giữ làm tài liệu tra cứu. Khoanh hai hàng MostPop và ClusterPop. Ghi độ lệch chuẩn của Coverage theo điểm phần trăm. Tách chú thích khỏi đường kẻ cuối như ở trang 9.
+- **B · Độ bền.** Báo cáo k = 3 giữ chiều chênh lệch trung bình. [CSV](../results/cluster_sensitivity.csv) chưa kèm p sau Holm cho k = 3. Giữ hai kết quả cụm ẩn, vì chúng giải thích vì sao không thể chọn một cách biểu diễn cho mọi mô hình.
+- **C · Giải thích kết quả.** Đổi tiêu đề thành “Các cơ chế có thể giải thích kết quả”. [Item-CF](../src/itemcf.py#L93) còn yêu cầu độ tương đồng dương và chỉ giữ 20 láng giềng tốt nhất. Hai người chấm chung là điều kiện cần. Đề xuất kiểm tra ảnh hưởng của hệ số co bằng một thí nghiệm riêng.
+- **D · Công thức API.** Nếu gọi là “công thức thực tế”, ghi rõ điều kiện có nhân tố ẩn ở MovieLens. Ở TMDB, chuẩn hóa min–max điểm ngữ nghĩa, cộng thưởng luật thể loại tối đa 0,02, chỉ thưởng trạng thái ở chế độ Tất cả và chặn điểm trong [0, 1]. Nếu cần ít chữ hơn, đổi tiêu đề thành “Các thành phần chính của điểm gợi ý”.
+
+## 4. Kịch bản demo 3 phút đã đối chiếu với dữ liệu hiện tại
+
+Đã gọi các hàm xử lý API với mô hình sẵn có và kiểm tra tên nút trong mã giao diện. Đây là kịch bản đề xuất, chưa bấm giờ trên máy chiếu. Ưu tiên thao tác ở tab Gợi ý vì ba tab phân tích đã xuất hiện trên slide.
+
+| Thời gian | Thao tác | Điều cần cho người xem thấy |
 |---|---|---|
-| `01` | Đặt vấn đề & Dữ liệu | Slide 2–3 |
-| `02` | Phân khúc khán giả (RQ1) | Slide 4–5 |
-| `03` | Luật kết hợp (RQ2) | Slide 6 |
-| `04` | Mô hình & Đánh giá (RQ3) | Slide 7–12 |
-| `05` | Ứng dụng web & Demo | Slide 13–14 |
-| `06` | Kết luận & Hướng phát triển | Slide 15 |
+| 0:00–0:20 | Mở tab dữ liệu, sau đó chuyển sang Gợi ý. | Bốn thẻ hiển thị 699.288 lượt train, 6.040 người, 3.883 phim và 97,02% độ thưa train. Hopkins trên web là 0,7477 cho một lần tính. Slide 4 dùng trung bình 5 lần, xấp xỉ 0,750. |
+| 0:20–1:00 | Chọn Matrix, The (1999) của MovieLens, ID 2571. Giữ Cân bằng và bộ lọc Tất cả. | Cụm 0, Terminator 2 kèm luật toàn cục Lift 1,92, tiếp theo là Aliens và The Terminator. Chuyển xuống TMDB để chỉ *Ma Trận: Tái Lập*. Bỏ lời hứa về Tenet và Minority Report trong kịch bản cũ. |
+| 1:00–1:25 | Chọn riêng Toy Story (1995), ID 1, lọc Sắp chiếu. | Bản dữ liệu hiện tại còn hai kết quả theo quy tắc thể loại. Nói rõ giới hạn về độ tuổi. Chuyển lại Tất cả trước bước kế tiếp. |
+| 1:25–2:05 | Chọn Your Name, Get Out, Mai và Mad Max. So sánh **Cân bằng** với **Gốc**. | Với λ = 0,75, lần kiểm tra cho thấy Furiosa, Dáng Hình Thanh Âm, Tội Đồ và Taxi, em tên gì? ở bốn vị trí đầu. Chỉ vào sự thay đổi thứ tự. Tránh hứa mỗi gu luôn có một vị trí. |
+| 2:05–2:40 | Chuyển về Cân bằng, chọn Người dùng mẫu 42, đổi Cluster-Aware MF và ClusterPop rồi Xem thêm 10 phim. | Với cả hai mô hình, 10 kết quả đầu giữ nguyên khi mở rộng từ 10 lên 50. Chọn hai tựa đầu làm mốc để người xem theo dõi. |
+| 2:40–3:00 | Mở tab so sánh, quay lại slide 15. | “Global MF dự đoán điểm tốt nhất. ClusterPop xếp hạng tốt nhất trong tám mô hình trên bộ dữ liệu này, nhưng chỉ phủ 4,5% danh mục.” |
 
-### 4.2. Tận dụng thanh chân trang (`footline`) và dọn file thừa
-- Hiện `\InstituteName` đã khai báo ở dòng 20 `main.tex` nhưng không in ra đâu; đưa vào góc trái `footline` (cùng số trang ở góc phải) sẽ giúp bố cục slide cân bằng hơn hẳn.
-- Dọn hoặc tận dụng 3 file ảnh hiện chưa được gọi trong `main.tex`:
-  - `docs/slides/figures/by_activity_ndcg.png` → nên đưa vào **Backup Slide**.
-  - `docs/slides/figures/top_genres.png` và `docs/slides/figures/cluster_sizes.png` → xóa nếu không dùng (hoặc tách nhánh xuất trong `make_figures.py`) để thư mục slide gọn sạch.
+**Lưu ý cho người demo.** [QA](milestone3_qa_signoff.md) ghi 6/10 phim trúng test cho người dùng 42. Đếm lại trường `in_test_liked` cho ClusterPop với k = 10 được **5/10 khi λ = 0,75** và **4/10 khi λ = 1**. Cả hai lần đều loại 185 phim. Ghi rõ λ khi cập nhật QA và tránh dùng tỷ lệ của một người để thay cho kết quả đánh giá toàn tập.
 
-### 4.3. Gợi ý phân bổ thời lượng 15 phút & bộ Backup Slides cho Q&A
-- **Phân bổ thời gian đề xuất (tổng ~14,5 phút):**
-  - Slide 1–3 (Mở đầu & Dữ liệu): ~2,0 phút.
-  - Slide 4–6 (RQ1 Phân cụm & RQ2 Luật kết hợp): ~2,5 phút.
-  - Slide 7–12 (RQ3 Mô hình, H1–H5, Ai được lợi, Cold-start/Phim mới, MMR): ~5,5 phút *(trọng tâm ăn điểm)*.
-  - Slide 13–14 + **Demo trực tiếp** (theo `docs/demo_script_3min.md`): ~3,5 phút.
-  - Slide 15–16 (Kết luận & Hạn chế): ~1,0 phút.
-- **Nên thêm 3–4 Backup Slides** sau Slide 16 (dùng `\appendix` để không làm tăng `\inserttotalframenumber` phần chính) nhằm đón đầu câu hỏi phản biện:
-  1. **Backup A — Bảng đầy đủ 8 mô hình (`mean ± std`):** gồm RMSE, MAE, P@10, R@10, NDCG@10, Coverage, Diversity, Novelty (trả lời câu hỏi *"RMSE của từng mô hình thế nào?"*).
-  2. **Backup B — Theo mức độ hoạt động (`by_activity_ndcg.png`) & Cụm không gian ẩn ($p_u$) + Độ nhạy $k = 3$:** chứng minh kết luận H1–H3 bền vững.
-  3. **Backup C — Tại sao MF/NCF/Item-CF có NDCG@10 thấp hơn MostPop:** tóm tắt 3 ý (*MSE pointwise vs ranking loss*, *popularity bias trên MovieLens 1M*, *Item-CF `min_common_users=2` không shrinkage*).
-  4. **Backup D — Công thức chấm điểm thực tế của API (Cold-Start & TMDB):** cho thấy độ sâu kỹ thuật của hệ thống khi giảng viên hỏi *"Gợi ý phim trên web thực sự tính điểm kiểu gì?"*.
+## 5. Chuẩn bị máy và trả lời phản biện
 
----
+**Phân bổ 15 phút.** Trang 1–3 dùng 1 phút 30 giây, trang 4–6 dùng 2 phút 30 giây, trang 7–11 dùng 4 phút 30 giây, trang 12–13 dùng 1 phút 30 giây, trang 14 gồm 3 phút demo, trang 15–16 dùng 1 phút. Còn 1 phút chuyển cửa sổ hoặc xử lý sự cố.
 
-## 5. Checklist sửa nhanh trước buổi thuyết trình
+- [ ] Bỏ đường dẫn máy cá nhân trong kịch bản. Mở từ thư mục gốc dự án. Chuẩn bị sẵn dữ liệu đã chia, mô hình, thư viện và bản build UI mới nhất. [run_all.ps1](../run_all.ps1) ưu tiên bản build có sẵn nếu thấy `.next/BUILD_ID`.
+- [ ] Kiểm tra `/health` có embedding đã nạp và 1.873 phim. Gọi `/users/42/recommendations?model=cluster_popularity&k=10&mmr_lambda=0.75`, xác nhận `excluded_watched_count = 185`. Chỉ nhìn chấm Online chưa đủ để phát hiện thiếu validation.
+- [ ] Thử mất mạng và tải lại trang với bộ nhớ đệm trống. Chuẩn bị ảnh hai khối gợi ý, bảng mô hình và PDF cục bộ. Nếu demo trực tiếp bị gián đoạn, chuyển ngay sang ảnh và nói tiếp từ ví dụ Matrix.
+- [ ] Sau khi sửa, xuất PDF, kiểm tra riêng trang 9, 12, 13, 14 và phụ lục A ở kích thước trình chiếu. Bản hiện tại đã biên dịch được 20 trang bằng XeLaTeX hai lượt.
 
-- [ ] Sửa **P0**: `177` → `201` test (Slide 13), thêm `\par` ở chú thích Slide 9, làm lại Slide 14 (phóng to + có khối TMDB / cầu nối demo), sửa 3 biểu đồ chồng chữ trong `make_figures.py`, và đồng bộ `H1` + `93,6 MB` trong `docs/demo_script_3min.md`.
-- [ ] Sửa độ chính xác số nhỏ ở Slide 3 (`57,5%`), Slide 5 (`Cramér's V` & `ARI`), Slide 6 (`3.379 luật duy nhất`), Slide 7 (`NCF: MLP + MSE`), Slide 15 (hạn chế NCF & TMDB).
-- [ ] Gộp 12 mã section xuống 6 phần, hiển thị `\InstituteName` ở `footline`, thêm `MovieSeg` vào Slide 1.
-- [ ] Thêm 3–4 Backup Slides sau Slide 16 cho phần Q&A.
-- [ ] Biên dịch lại bằng `xelatex main.tex` (2 lần) và xem thử ở chế độ toàn màn hình trước khi thuyết trình.
+| Câu hỏi dễ gặp | Câu trả lời ngắn |
+|---|---|
+| Vì sao dùng k = 5 khi k = 3 có Silhouette tốt hơn? | k = 5 giúp nhận diện nhóm Horror, có Davies–Bouldin thấp nhất trong dải khảo sát. Khi thử k = 3, ClusterPop vẫn vượt MostPop. |
+| Có phải 88,6% luật phản ánh sở thích độc quyền? | Đây là tỷ lệ không có trong danh sách toàn cục sau lọc. Luật có thể rớt ngưỡng support toàn cục dù Lift gần nhau. |
+| H5 bị bác bỏ, tại sao vẫn dùng cụm cho người mới? | Hồ sơ cá nhân mạnh hơn hồ sơ cụm khi đã có phim mồi. Ứng dụng phối hợp nhiều tín hiệu. Muốn biết riêng phần đóng góp của cụm, cần chạy cùng công thức khi bật và tắt thành phần này. |
+| MF riêng kém vì thiếu dữ liệu hay vì ít phim ứng viên hơn? | Cả hai cùng thay đổi. Đối chứng seed 0 trong review báo cáo cho thấy giới hạn danh mục của Global MF vẫn chưa tái tạo được mức tăng ở Horror. Cần kiểm tra cả ba seed. |
+| Điểm 0,2161 có phải chất lượng của web sau MMR? | Đó là trung bình ba seed của ClusterPop trước MMR. Kết quả sau xếp lại phụ thuộc λ, số ứng viên và mô hình đang phục vụ. |
