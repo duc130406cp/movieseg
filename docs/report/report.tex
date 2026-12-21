@@ -745,7 +745,7 @@ Với người dùng có sẵn lịch sử trong MovieLens, hệ thống loại 
 \]
 trong đó cộng thêm thưởng luật kết hợp $0{,}04 \min(1, (\text{Lift}-1)/3)$ và trừ phạt phim Horror khi gu chọn không chứa thể loại này. Nếu chưa có tín hiệu nhân tố ẩn, ba thành phần thể loại, chất lượng và độ phổ biến cụm nhận trọng số lần lượt là 0,56, 0,24 và 0,20.
 
-Đối với khối mở rộng gồm 1.894 phim TMDB (515 phim Việt, 26 phim đang chiếu, 6 phim sắp chiếu)~\cite{tmdb}, các vector ngữ nghĩa Multilingual E5 được trừ vector trung bình toàn kho để tăng độ phân biệt cosine. Độ tương đồng ngữ nghĩa thô kết hợp trung bình và cực đại theo $0{,}55\cos(e_i, \bar e_u) + 0{,}45\max_s \cos(e_i, e_s)$ nhằm giữ cân bằng khi người dùng trộn nhiều gu đối lập, sau đó được chuẩn hóa min-max trên tập ứng viên ngoài phim mồi thành $\text{sem}(i) \in [0, 1]$ trước khi lọc danh mục. Điểm xếp hạng tổng hợp trước khi qua lọc MMR $\lambda = 0{,}75$ và khóa series gồm:
+Đối với khối mở rộng gồm 1.894 phim TMDB (515 phim Việt, 26 phim đang chiếu, 6 phim sắp chiếu)~\cite{tmdb}, các vector ngữ nghĩa Multilingual E5 được trừ vector trung bình toàn kho để tăng độ phân biệt cosine. Độ tương đồng ngữ nghĩa thô kết hợp trung bình và cực đại theo $0{,}55\cos(e_i, \bar e_u) + 0{,}45\max_s \cos(e_i, e_s)$ khi hồ sơ có phim TMDB hoặc 2-5 phim MovieLens đại diện; trường hợp chỉ chọn 1 hoặc trên 5 phim MovieLens thì lấy tâm của 50 phim TMDB khớp thể loại nhất. Giá trị này sau đó được chuẩn hóa min-max trên tập ứng viên ngoài phim mồi thành $\text{sem}(i) \in [0, 1]$ trước khi lọc danh mục. Điểm xếp hạng tổng hợp trước khi qua lọc MMR $\lambda = 0{,}75$ (có thể bổ sung thêm tối đa 6 ứng viên đại diện cho mỗi phim mồi khi trộn nhiều gu) và hạn chế lặp series gồm:
 \[
     \begin{aligned}
     \text{score}(i) = \text{clip}_{[0,1]}\big(&0{,}40\,\text{sem}(i) + 0{,}25\,\text{genre}(i) + 0{,}15\,\text{lang}(i) + 0{,}12\,\text{quality}(i) \\
@@ -776,7 +776,7 @@ với chất lượng hiệu chỉnh Bayes, thưởng luật thể loại tối 
     \end{tabularx}
 \end{table}
 
-Trong mẫu đo cục bộ 5-10 lượt cho mỗi kịch bản ở trạng thái đã nạp sẵn mô hình trong bộ nhớ (Bảng~\ref{tab:latency}), toàn bộ giá trị $p_{95}$ / max ghi nhận đều dưới 65 ms. Đặc biệt, kịch bản người dùng lịch sử dài 1.014 phim từng tốn gần 50 giây để đối chiếu khử trùng lặp với danh mục TMDB đã giảm xuống còn 35,1 ms trung vị sau khi chuyển sang tra cứu chỉ mục $O(1)$. Toàn bộ mã nguồn được kiểm chứng qua 201 ca kiểm thử tự động pytest, kiểm tra 0 lỗi ánh xạ thể loại trên 1.894 phim TMDB, chạy sạch 6 notebook phân tích và biên dịch sạch giao diện web. Các màn hình giao diện được minh họa ở Hình~\ref{fig:demo-eda}-\ref{fig:demo-models}.
+Trong mẫu đo cục bộ 5-10 lượt cho mỗi kịch bản trên bản chụp 1.873 phim ở trạng thái đã nạp sẵn mô hình trong bộ nhớ (Bảng~\ref{tab:latency}), toàn bộ giá trị $p_{95}$ / max ghi nhận đều dưới 65 ms. Đặc biệt, kịch bản người dùng lịch sử dài 1.014 phim từng tốn gần 50 giây để đối chiếu khử trùng lặp với danh mục TMDB đã giảm xuống còn 35,1 ms trung vị sau khi chuyển sang tra cứu chỉ mục $O(1)$. Trên bản cập nhật 1.894 phim mới nhất, toàn bộ mã nguồn được kiểm chứng qua 201 ca kiểm thử tự động pytest, 0 lỗi ánh xạ thể loại TMDB, chạy sạch 6 notebook phân tích và biên dịch sạch giao diện web. Các màn hình giao diện được minh họa ở Hình~\ref{fig:demo-eda}-\ref{fig:demo-models}.
 
 \begin{figure}[p]
     \centering

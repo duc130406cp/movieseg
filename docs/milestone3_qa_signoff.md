@@ -8,8 +8,8 @@
 
 | Hạng mục | Lệnh / Công cụ | Kết quả | Trạng thái |
 |---|---|---|---|
-| Kiểm thử Python (`tests/`) | `python -m pytest -q` | **198 passed**, 0 failed (15.60s) | **ĐẠT** |
-| Ánh xạ thể loại TMDB → MovieLens | `python -m src.check_genre_mapping` | **1,873** phim (505 VN, 27 đang chiếu, 6 sắp chiếu), **0 lỗi** | **ĐẠT** |
+| Kiểm thử Python (`tests/`) | `python -m pytest -q` | **201 passed**, 0 failed (15.09s) | **ĐẠT** |
+| Ánh xạ thể loại TMDB → MovieLens | `python -m src.check_genre_mapping` | **1,894** phim (515 VN, 26 đang chiếu, 6 sắp chiếu), **0 lỗi** | **ĐẠT** |
 | Lint Frontend (Next.js) | `cd ui; npm.cmd run lint` | `No ESLint warnings or errors` | **ĐẠT** |
 | Production Build Frontend | `cd ui; npm.cmd run build` | Build sạch, `147 kB` route chính, 0 lỗi TS | **ĐẠT** |
 | Thực thi 6 Notebook | `notebooks/01`–`06` | **6/6** chạy sạch toàn bộ cell, **0 lỗi** | **ĐẠT** |

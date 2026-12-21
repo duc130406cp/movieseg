@@ -161,7 +161,7 @@
     \end{column}
   \end{columns}
   \vspace{2.5mm}
-  \takeaway{\textbf{Năm giả thuyết H1-H5:} tách MF theo cụm (H1, H2) $\cdot$ phổ biến cụm \& phim mới (H3, H4) $\cdot$ người dùng mới (H5).}
+  \takeaway{\textbf{Năm giả thuyết H1-H5:} MF riêng cụm / MF + bias cụm (H1, H2) $\cdot$ phổ biến cụm \& phim mới (H3, H4) $\cdot$ người dùng mới (H5).}
 \end{frame}
 
 \begin{frame}{Dữ liệu MovieLens 1M}
@@ -184,7 +184,7 @@
       \begin{itemize}\setlength{\itemsep}{0.8mm}\footnotesize
         \item Chia cố định theo người dùng, seed 42.
         \item Hồ sơ user: tỷ lệ 18 thể loại của các phim chấm $\ge 3$ sao trên train (chuẩn hóa L1).
-        \item Gợi ý luôn loại phim đã có trong train + val.
+        \item Gợi ý người có lịch sử và đánh giá chính luôn loại train + val.
       \end{itemize}
     \end{column}
     \begin{column}{0.53\textwidth}
@@ -356,7 +356,7 @@
       \takeaway{\textbf{Cụm Horror:} Cluster-Aware MF đạt 0,134 so với 0,031 của Global MF (phù hợp giả thuyết gu thiểu số bị số đông lấn át).}
     \end{column}
     \begin{column}{0.49\textwidth}
-      \takeaway{ClusterPop thắng MostPop ở 4/5 cụm và ở cả 3 mức hoạt động của user. Cụm thể loại tốt hơn cụm trên vector ẩn $p_u$ của MF.}
+      \takeaway{ClusterPop thắng MostPop ở 4/5 cụm và cả 3 mức hoạt động; với ClusterPop, cụm thể loại tốt hơn cụm trên vector ẩn $p_u$.}
     \end{column}
   \end{columns}
 \end{frame}
@@ -441,10 +441,10 @@
   \vspace{2mm}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{0.32\textwidth}
-      \takeaway{\textbf{TC1 - Matrix:} cụm + luật kết hợp trên MovieLens; nối tiếp phim TMDB, khóa lặp series.}
+      \takeaway{\textbf{TC1 - Matrix:} cụm + luật kết hợp trên MovieLens; nối tiếp phim TMDB, hạn chế lặp series.}
     \end{column}
     \begin{column}{0.32\textwidth}
-      \takeaway{\textbf{TC2 - Kids \& đa gu:} Toy Story bật Kids Guard; 4 gu (Your Name, Get Out, Mai, Mad Max) được MMR chia suất.}
+      \takeaway{\textbf{TC2 - Kids \& đa gu:} Toy Story bật Kids Guard; 4 gu (Your Name, Get Out, Mai, Mad Max) được MMR tăng đa dạng.}
     \end{column}
     \begin{column}{0.32\textwidth}
       \takeaway{\textbf{TC3 - User \#42:} đổi ClusterPop $\leftrightarrow$ Cluster-Aware MF; ``Xem thêm 10 phim'' giữ nguyên top-10.}
