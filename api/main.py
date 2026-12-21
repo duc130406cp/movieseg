@@ -2708,9 +2708,9 @@ def recommend_new_releases(
             quality_penalty = 0.0
             if status == "catalog" and vote_cnt == 0:
                 has_overview = bool(str(m.get("overview") or "").strip())
-                quality_penalty += 0.20 if not has_overview else 0.16
+                quality_penalty += 0.30 if not has_overview else 0.26
             elif status == "catalog" and 1 <= vote_cnt < 10:
-                quality_penalty += 0.16 * (1.0 - math.log1p(vote_cnt) / math.log1p(10))
+                quality_penalty += 0.26 * (1.0 - math.log1p(vote_cnt) / math.log1p(10))
             if vote_cnt > 0 and vote_avg < 5.0:
                 quality_penalty += 0.18 * min(1.0, (5.0 - vote_avg) / 2.5)
 

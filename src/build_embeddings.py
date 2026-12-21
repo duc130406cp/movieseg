@@ -112,6 +112,10 @@ def l2_normalize(x: np.ndarray) -> np.ndarray:
 def encode_texts(texts: Sequence[str], model_name: str, batch_size: int = 32, device: str = "cpu") -> np.ndarray:
     """Encode with sentence-transformers (lazy import: only needed when building)."""
     try:
+        __import__("pyarrow")
+    except ImportError:
+        pass
+    try:
         from sentence_transformers import SentenceTransformer
     except ImportError as exc:  # pragma: no cover - depends on the optional install
         raise SystemExit(
