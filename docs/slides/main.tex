@@ -486,10 +486,11 @@
 % CẢM ƠN
 % ==============================================================================
 \begin{frame}
-  \centering
-  \vspace{24mm}
-  {\color{Navy}\bfseries\fontsize{28}{34}\selectfont
-  Cảm ơn thầy và các bạn\\đã chú ý lắng nghe!\par}
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[align=center,text=Navy,font=\bfseries\fontsize{28}{34}\selectfont]
+      at ([yshift=2mm]current page.center)
+      {Cảm ơn thầy và các bạn\\đã chú ý lắng nghe!};
+  \end{tikzpicture}
 \end{frame}
 
 % ==============================================================================
